@@ -10,7 +10,12 @@ export interface BotBrain {
   patrolTimer: number;
   actionTimer: number;
   targetStationId: StationId | null;
+  stuckTimer: number;
+  lastCheckX: number;
+  lastCheckY: number;
 }
+
+const CORRIDOR_Y = 1015; // Safe centerline below central Emergency Console (y: 882..958 + radius 20 = 978) and above bottom walls (1075 - 20 = 1055)
 
 const ROOM_SPOTS: Record<StationId, { x: number; y: number }> = {
   '1': { x: 400, y: 490 },
@@ -25,11 +30,11 @@ const ROOM_SPOTS: Record<StationId, { x: number; y: number }> = {
 
 const PATROL_NODES: { x: number; y: number }[] = [
   { x: 1500, y: 740 },
-  { x: 1500, y: 1100 },
-  { x: 1200, y: 970 },
-  { x: 1800, y: 970 },
-  { x: 400, y: 970 },
-  { x: 2590, y: 970 },
+  { x: 1500, y: 1120 },
+  { x: 1320, y: CORRIDOR_Y },
+  { x: 1680, y: CORRIDOR_Y },
+  { x: 400, y: CORRIDOR_Y },
+  { x: 2590, y: CORRIDOR_Y },
   ...Object.values(ROOM_SPOTS),
 ];
 
@@ -56,75 +61,112 @@ function getSector(x: number, y: number): Sector {
   if (x >= 800 && x < 1340 && y > 1350) return 'R6';
   if (x > 1660 && x <= 2190 && y > 1350) return 'R7';
   if (x > 2240 && y > 1200) return 'R8';
-  if (x < 1180) return 'CORR_L';
-  if (x > 1820) return 'CORR_R';
-  if (y > 1210) return 'CORR_B';
+  if (x < 1260) return 'CORR_L';
+  if (x > 1740) return 'CORR_R';
+  if (y > 1180) return 'CORR_B';
   return 'HUB';
 }
 
-function buildPathTo(fromX: number, fromY: number, toX: number, toY: number): { x: number; y: number }[] {
+function segmentCrossesConsole(ax: number, ay: number, bx: number, by: number): boolean {
+  // Console padded bounds with radius margin: x in [1420, 1580], y in [850, 990]
+  const minX = 1420;
+  const maxX = 1580;
+  const minY = 850;
+  const maxY = 990;
+  const steps = 8;
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    const px = ax + (bx - ax) * t;
+    const py = ay + (by - ay) * t;
+    if (px >= minX && px <= maxX && py >= minY && py <= maxY) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function buildPathTo(
+  fromX: number,
+  fromY: number,
+  toX: number,
+  toY: number
+): { x: number; y: number }[] {
   const path: { x: number; y: number }[] = [];
   const start = getSector(fromX, fromY);
   const end = getSector(toX, toY);
 
   if (start !== end) {
-    // 1. Exit start room to corridor
+    // 1. Exit start room to main corridor (safe y = CORRIDOR_Y)
     if (start === 'R1') {
-      path.push({ x: 400, y: 780 }, { x: 400, y: 970 });
+      path.push({ x: 400, y: 780 }, { x: 400, y: CORRIDOR_Y });
     } else if (start === 'R2') {
-      path.push({ x: 1085, y: 760 }, { x: 1085, y: 970 });
+      path.push({ x: 1085, y: 760 }, { x: 1085, y: CORRIDOR_Y });
     } else if (start === 'R3') {
-      path.push({ x: 1915, y: 760 }, { x: 1915, y: 970 });
+      path.push({ x: 1915, y: 760 }, { x: 1915, y: CORRIDOR_Y });
     } else if (start === 'R4') {
-      path.push({ x: 2590, y: 780 }, { x: 2590, y: 970 });
+      path.push({ x: 2590, y: 780 }, { x: 2590, y: CORRIDOR_Y });
     } else if (start === 'R5') {
-      path.push({ x: 400, y: 1180 }, { x: 400, y: 970 });
+      path.push({ x: 400, y: 1180 }, { x: 400, y: CORRIDOR_Y });
     } else if (start === 'R8') {
-      path.push({ x: 2590, y: 1180 }, { x: 2590, y: 970 });
+      path.push({ x: 2590, y: 1180 }, { x: 2590, y: CORRIDOR_Y });
     } else if (start === 'R6') {
-      path.push({ x: 1340, y: 1635 }, { x: 1500, y: 1635 }, { x: 1500, y: 1120 });
+      path.push({ x: 1340, y: 1635 }, { x: 1500, y: 1635 }, { x: 1500, y: 1120 }, { x: 1500, y: CORRIDOR_Y });
     } else if (start === 'R7') {
-      path.push({ x: 1660, y: 1635 }, { x: 1500, y: 1635 }, { x: 1500, y: 1120 });
+      path.push({ x: 1660, y: 1635 }, { x: 1500, y: 1635 }, { x: 1500, y: 1120 }, { x: 1500, y: CORRIDOR_Y });
     } else if (start === 'CORR_B') {
-      path.push({ x: 1500, y: 1120 });
+      path.push({ x: 1500, y: 1120 }, { x: 1500, y: CORRIDOR_Y });
+    } else if (start === 'HUB') {
+      // If starting above/beside the central Emergency Console, drop safely to CORRIDOR_Y around the sides
+      if (fromY < 985) {
+        const sideX = fromX <= 1500 ? 1340 : 1660;
+        path.push({ x: sideX, y: Math.min(fromY, 820) }, { x: sideX, y: CORRIDOR_Y });
+      } else {
+        path.push({ x: Math.max(1320, Math.min(1680, fromX)), y: CORRIDOR_Y });
+      }
     }
 
-    // 2. Route across Hub if changing wing
+    // 2. Route safely across Hub along CORRIDOR_Y (y = 1015, never collides with Emergency Console)
     const startLeft = start === 'R1' || start === 'R2' || start === 'R5' || start === 'CORR_L';
     const endLeft = end === 'R1' || end === 'R2' || end === 'R5' || end === 'CORR_L';
     const startRight = start === 'R3' || start === 'R4' || start === 'R8' || start === 'CORR_R';
     const endRight = end === 'R3' || end === 'R4' || end === 'R8' || end === 'CORR_R';
 
     if (startLeft && !endLeft) {
-      path.push({ x: 1220, y: 970 });
+      path.push({ x: 1320, y: CORRIDOR_Y }, { x: 1680, y: CORRIDOR_Y });
     } else if (startRight && !endRight) {
-      path.push({ x: 1780, y: 970 });
+      path.push({ x: 1680, y: CORRIDOR_Y }, { x: 1320, y: CORRIDOR_Y });
     }
 
     // 3. Enter destination room
     if (end === 'R1') {
-      path.push({ x: 400, y: 970 }, { x: 400, y: 780 });
+      path.push({ x: 400, y: CORRIDOR_Y }, { x: 400, y: 780 });
     } else if (end === 'R2') {
-      path.push({ x: 1085, y: 970 }, { x: 1085, y: 760 });
+      path.push({ x: 1085, y: CORRIDOR_Y }, { x: 1085, y: 760 });
     } else if (end === 'R3') {
-      path.push({ x: 1915, y: 970 }, { x: 1915, y: 760 });
+      path.push({ x: 1915, y: CORRIDOR_Y }, { x: 1915, y: 760 });
     } else if (end === 'R4') {
-      path.push({ x: 2590, y: 970 }, { x: 2590, y: 780 });
+      path.push({ x: 2590, y: CORRIDOR_Y }, { x: 2590, y: 780 });
     } else if (end === 'R5') {
-      path.push({ x: 400, y: 970 }, { x: 400, y: 1180 });
+      path.push({ x: 400, y: CORRIDOR_Y }, { x: 400, y: 1180 });
     } else if (end === 'R8') {
-      path.push({ x: 2590, y: 970 }, { x: 2590, y: 1180 });
+      path.push({ x: 2590, y: CORRIDOR_Y }, { x: 2590, y: 1180 });
     } else if (end === 'R6') {
-      path.push({ x: 1500, y: 1120 }, { x: 1500, y: 1635 }, { x: 1340, y: 1635 });
+      path.push({ x: 1500, y: CORRIDOR_Y }, { x: 1500, y: 1120 }, { x: 1500, y: 1635 }, { x: 1340, y: 1635 });
     } else if (end === 'R7') {
-      path.push({ x: 1500, y: 1120 }, { x: 1500, y: 1635 }, { x: 1660, y: 1635 });
+      path.push({ x: 1500, y: CORRIDOR_Y }, { x: 1500, y: 1120 }, { x: 1500, y: 1635 }, { x: 1660, y: 1635 });
     } else if (end === 'CORR_B') {
-      path.push({ x: 1500, y: 1120 });
+      path.push({ x: 1500, y: CORRIDOR_Y }, { x: 1500, y: 1120 });
     } else if (end === 'CORR_L' && !startLeft) {
-      path.push({ x: 1160, y: 970 });
+      path.push({ x: 1160, y: CORRIDOR_Y });
     } else if (end === 'CORR_R' && !startRight) {
-      path.push({ x: 1840, y: 970 });
+      path.push({ x: 1840, y: CORRIDOR_Y });
+    } else if (end === 'HUB' && toY < 985) {
+      const sideX = toX <= 1500 ? 1340 : 1660;
+      path.push({ x: sideX, y: CORRIDOR_Y }, { x: sideX, y: 800 });
     }
+  } else if (start === 'HUB' && segmentCrossesConsole(fromX, fromY, toX, toY)) {
+    const sideX = fromX <= 1500 ? 1340 : 1660;
+    path.push({ x: sideX, y: CORRIDOR_Y }, { x: toX <= 1500 ? 1340 : 1660, y: CORRIDOR_Y });
   }
 
   path.push({ x: toX, y: toY });
@@ -162,9 +204,12 @@ export class BotManager {
         const node = PATROL_NODES[Math.floor(Math.random() * PATROL_NODES.length)];
         this.brains[bot.id] = {
           waypoints: buildPathTo(bot.x, bot.y, node.x, node.y),
-          patrolTimer: 1 + Math.random() * 2,
+          patrolTimer: 0.6 + Math.random() * 1.4,
           actionTimer: 0,
           targetStationId: null,
+          stuckTimer: 0,
+          lastCheckX: bot.x,
+          lastCheckY: bot.y,
         };
       }
 
@@ -191,6 +236,8 @@ export class BotManager {
         bot.repairingStationId = null;
         bot.frame = 0;
         brain.actionTimer = 0;
+        brain.targetStationId = null;
+        brain.waypoints = [];
       } else {
         bot.vx = 0;
         bot.vy = 0;
@@ -201,6 +248,7 @@ export class BotManager {
           bot.frame = 0;
           const sid = bot.repairingStationId;
           bot.repairingStationId = null;
+          brain.targetStationId = null;
           onBotRepairSuccess(bot.id, sid);
         }
         return;
@@ -208,19 +256,23 @@ export class BotManager {
     }
 
     const damaged = stations.filter((s) => s.damaged);
-    if (
-      damaged.length > 0 &&
-      (!brain.targetStationId || !stations.find((s) => s.id === brain.targetStationId)?.damaged)
-    ) {
-      damaged.sort(
-        (a, b) =>
-          Math.hypot(a.x - bot.x, a.y - bot.y) - Math.hypot(b.x - bot.x, b.y - bot.y)
+    if (damaged.length > 0) {
+      const currentTargetValid = Boolean(
+        brain.targetStationId && damaged.find((s) => s.id === brain.targetStationId)
       );
-      const chosen = damaged[Math.random() < 0.7 ? 0 : Math.floor(Math.random() * damaged.length)];
-      brain.targetStationId = chosen.id;
-      const spot = ROOM_SPOTS[chosen.id];
-      brain.waypoints = buildPathTo(bot.x, bot.y, spot.x, spot.y);
-    } else if (damaged.length === 0) {
+      if (!currentTargetValid || brain.waypoints.length === 0) {
+        damaged.sort(
+          (a, b) =>
+            Math.hypot(a.x - bot.x, a.y - bot.y) - Math.hypot(b.x - bot.x, b.y - bot.y)
+        );
+        const chosen = currentTargetValid
+          ? damaged.find((s) => s.id === brain.targetStationId)!
+          : damaged[Math.random() < 0.7 ? 0 : Math.floor(Math.random() * damaged.length)];
+        brain.targetStationId = chosen.id;
+        const spot = ROOM_SPOTS[chosen.id];
+        brain.waypoints = buildPathTo(bot.x, bot.y, spot.x, spot.y);
+      }
+    } else {
       brain.targetStationId = null;
     }
 
@@ -230,7 +282,7 @@ export class BotManager {
       const st = stations.find((s) => s.id === brain.targetStationId);
       if (st && st.damaged) {
         const dist = distanceToRect(bot.x, bot.y, st.x, st.y, st.width, st.height);
-        if (dist <= 85) {
+        if (dist <= 95) {
           bot.isRepairing = true;
           bot.repairingStationId = st.id;
           bot.frame = 3;
@@ -266,12 +318,19 @@ export class BotManager {
 
     const healthy = stations.filter((s) => !s.damaged);
     if (snapshot.sabotageCooldown <= 0 && healthy.length > 0) {
-      if (!brain.targetStationId || !healthy.find((s) => s.id === brain.targetStationId)) {
-        const pick = healthy[Math.floor(Math.random() * healthy.length)];
+      const validTarget = Boolean(
+        brain.targetStationId && healthy.find((s) => s.id === brain.targetStationId)
+      );
+      if (!validTarget || brain.waypoints.length === 0) {
+        const pick = validTarget
+          ? healthy.find((s) => s.id === brain.targetStationId)!
+          : healthy[Math.floor(Math.random() * healthy.length)];
         brain.targetStationId = pick.id;
         const spot = ROOM_SPOTS[pick.id];
         brain.waypoints = buildPathTo(bot.x, bot.y, spot.x, spot.y);
       }
+    } else {
+      brain.targetStationId = null;
     }
 
     this.followWaypoints(bot, brain, dt, 0.9);
@@ -280,7 +339,7 @@ export class BotManager {
       const st = stations.find((s) => s.id === brain.targetStationId);
       if (st && !st.damaged) {
         const dist = distanceToRect(bot.x, bot.y, st.x, st.y, st.width, st.height);
-        if (dist <= 88) {
+        if (dist <= 95) {
           onBotSabotage(bot.id, st.id);
           brain.targetStationId = null;
           const node = PATROL_NODES[Math.floor(Math.random() * PATROL_NODES.length)];
@@ -300,11 +359,14 @@ export class BotManager {
       bot.vx = 0;
       bot.vy = 0;
       bot.frame = 0;
+      brain.stuckTimer = 0;
+      brain.lastCheckX = bot.x;
+      brain.lastCheckY = bot.y;
       brain.patrolTimer -= dt;
-      if (brain.patrolTimer <= 0 && !brain.targetStationId) {
+      if (brain.patrolTimer <= 0) {
         const node = PATROL_NODES[Math.floor(Math.random() * PATROL_NODES.length)];
         brain.waypoints = buildPathTo(bot.x, bot.y, node.x, node.y);
-        brain.patrolTimer = 1.2 + Math.random() * 2.0;
+        brain.patrolTimer = 0.8 + Math.random() * 1.6;
       }
       return;
     }
@@ -314,8 +376,11 @@ export class BotManager {
     const dy = target.y - bot.y;
     const dist = Math.hypot(dx, dy);
 
-    if (dist < 28) {
+    if (dist < 30) {
       brain.waypoints.shift();
+      brain.stuckTimer = 0;
+      brain.lastCheckX = bot.x;
+      brain.lastCheckY = bot.y;
       return;
     }
 
@@ -338,6 +403,20 @@ export class BotManager {
     } else {
       bot.x = next.x;
       bot.y = next.y;
+    }
+
+    // Anti-stuck watchdog: if bot makes negligible progress over 0.65s, replan cleanly
+    brain.stuckTimer += dt;
+    if (brain.stuckTimer >= 0.65) {
+      const netMoved = Math.hypot(bot.x - brain.lastCheckX, bot.y - brain.lastCheckY);
+      brain.stuckTimer = 0;
+      brain.lastCheckX = bot.x;
+      brain.lastCheckY = bot.y;
+      if (netMoved < 16) {
+        brain.targetStationId = null;
+        const node = PATROL_NODES[Math.floor(Math.random() * PATROL_NODES.length)];
+        brain.waypoints = buildPathTo(bot.x, bot.y, node.x, node.y);
+      }
     }
 
     bot.vx = vx;

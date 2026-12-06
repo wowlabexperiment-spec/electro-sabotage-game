@@ -93,6 +93,7 @@ export class GameEngine {
       }
       this.peer = null;
     }
+    this.botManager.reset();
     this.snapshot = null;
     this.remoteTargets = {};
   }
@@ -401,6 +402,7 @@ export class GameEngine {
       saboteurIds = new Set(shuffled.slice(0, saboteurCount));
     }
 
+    this.remoteTargets = {};
     playerIds.forEach((id, idx) => {
       const sp = SPAWN_POINTS[idx % SPAWN_POINTS.length];
       const p = this.snapshot!.players[id];
@@ -418,6 +420,16 @@ export class GameEngine {
       p.repairingStationId = null;
       p.role = saboteurIds.has(id) ? 'SABOTEUR' : 'TECHNICIAN';
       p.stats = { repairs: 0, mistakes: 0, correctVotes: 0, sabotages: 0, score: 0 };
+      this.remoteTargets[id] = {
+        x: sp.x,
+        y: sp.y,
+        vx: 0,
+        vy: 0,
+        facing: 0,
+        frame: 0,
+        flipX: false,
+        walkPhase: 0,
+      };
     });
 
     this.snapshot.phase = 'PLAYING';
@@ -464,7 +476,8 @@ export class GameEngine {
 
     if (!this.isHost && this.hostConn?.open) {
       const now = performance.now();
-      if (now - this.lastSyncSent >= 45) {
+      const isStopping = vx === 0 && vy === 0;
+      if (isStopping || now - this.lastSyncSent >= 45) {
         this.lastSyncSent = now;
         const msg: ClientToHostMessage = {
           type: 'MOVE_INPUT',
@@ -1079,6 +1092,19 @@ export class GameEngine {
         const sp = SPAWN_POINTS[idx % SPAWN_POINTS.length];
         p.x = sp.x;
         p.y = sp.y;
+        p.vx = 0;
+        p.vy = 0;
+        p.frame = 0;
+        this.remoteTargets[p.id] = {
+          x: sp.x,
+          y: sp.y,
+          vx: 0,
+          vy: 0,
+          facing: p.facing,
+          frame: 0,
+          flipX: p.flipX,
+          walkPhase: p.walkPhase,
+        };
       });
     }
 

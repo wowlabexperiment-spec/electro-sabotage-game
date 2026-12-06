@@ -106,11 +106,15 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-30 flex h-dvh w-screen items-center justify-center bg-[#090d16] p-2 sm:p-3 overflow-hidden">
-      {/* 16:9 Interactive Lobby Container scaled to always fit both width and height of any screen */}
+    <div className="fixed inset-0 z-30 flex h-dvh w-screen items-center justify-center bg-[#060a14] p-1 sm:p-2 overflow-hidden">
+      {/* 16:9 Interactive Lobby Container strictly locked to aspect-video and centered on all screens */}
       <div
-        style={{ width: 'min(100%, calc((100dvh - 1rem) * 16 / 9), 1152px)' }}
-        className="aspect-video relative mx-auto shadow-2xl rounded-xl overflow-hidden border border-slate-800 bg-[#090d16]"
+        style={{
+          width: 'min(calc(100vw - 0.5rem), calc((100dvh - 0.5rem) * 16 / 9))',
+          aspectRatio: '16 / 9',
+          containerType: 'size',
+        }}
+        className="aspect-video relative mx-auto shrink-0 shadow-2xl rounded-lg sm:rounded-xl overflow-hidden border border-slate-800 bg-[#090d16]"
       >
         <img
           src={lobbySrc}
@@ -118,74 +122,78 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
           onError={() => {
             if (lobbySrc !== '/assets/lobby.jpg') setLobbySrc('/assets/lobby.jpg');
           }}
-          className="h-full w-full object-cover select-none pointer-events-none"
+          className="block h-full w-full object-fill select-none pointer-events-none"
         />
 
         {/* ================================================================
             BINGKAI PANEL KIRI: PROFIL SISWA
            ================================================================ */}
         <div
-          style={{ left: '8.3%', top: '33.8%', width: '21.8%', height: '53.2%' }}
-          className="absolute flex flex-col justify-between p-[1.1%] text-slate-100"
+          style={{ left: '8.3%', top: '34.0%', width: '22.0%', height: '52.6%' }}
+          className="absolute flex flex-col px-[1.1%] pb-[1.0%] text-slate-100 overflow-hidden"
         >
-          <div className="text-center font-display text-[clamp(10px,1.35vw,16px)] font-bold tracking-wider text-cyan-300 drop-shadow">
-            PROFIL SISWA
+          <div className="h-[11.2%] flex items-center justify-center shrink-0">
+            <span className="font-display text-[clamp(6px,1.25cqw,18px)] font-bold tracking-wider text-cyan-300 drop-shadow leading-none">
+              PROFIL SISWA
+            </span>
           </div>
 
-          <div className="space-y-[2%]">
-            <label className="block text-[clamp(8px,0.95vw,12px)] font-medium text-cyan-100/90">
-              Nama Siswa
-            </label>
-            <input
-              type="text"
-              maxLength={22}
-              value={studentName}
-              onChange={(e) => {
-                setStudentName(e.target.value);
-                if (formError) setFormError(null);
-              }}
-              placeholder="Bayu"
-              className="w-full rounded-md bg-[#111927] px-2 py-[3.5%] text-[clamp(9px,1.1vw,14px)] font-mono text-cyan-200 placeholder:text-slate-500 border border-cyan-500/40 focus:border-cyan-400 focus:outline-none"
-              aria-label="Nama Siswa"
-            />
-          </div>
-
-          <div className="flex flex-1 min-h-0 gap-[4%] pt-[2%] overflow-hidden">
-            {/* Character Preview Canvas (Frame 0 from player.png) */}
-            <div className="flex-1 min-w-0 min-h-0 h-full rounded-lg border border-cyan-500/35 bg-[#101826] p-[2%] flex items-center justify-center overflow-hidden">
-              <canvas
-                ref={previewCanvasRef}
-                width={160}
-                height={180}
-                className="max-h-full max-w-full object-contain rounded"
+          <div className="flex-1 min-h-0 flex flex-col justify-between pt-[3.5%] gap-[0.55cqw]">
+            <div className="shrink-0 space-y-[0.25cqw]">
+              <label className="block text-[clamp(5.5px,0.92cqw,13px)] font-medium text-cyan-100/90 leading-none">
+                Nama Siswa
+              </label>
+              <input
+                type="text"
+                maxLength={22}
+                value={studentName}
+                onChange={(e) => {
+                  setStudentName(e.target.value);
+                  if (formError) setFormError(null);
+                }}
+                placeholder="Bayu"
+                className="w-full min-w-0 rounded-[0.45cqw] bg-[#111927] px-[0.6cqw] py-[0.35cqw] text-[clamp(6px,1.08cqw,15px)] font-mono text-cyan-200 placeholder:text-slate-500 border border-cyan-500/40 focus:border-cyan-400 focus:outline-none leading-tight"
+                aria-label="Nama Siswa"
               />
             </div>
 
-            {/* 5 Uniform Color Swatches */}
-            <div className="w-[34%] min-h-0 h-full flex flex-col justify-between">
-              <div className="grid grid-cols-1 gap-[4%] flex-1 min-h-0">
-                {UNIFORM_COLORS.map((col) => (
-                  <button
-                    key={col.id}
-                    type="button"
-                    title={`Seragam ${col.label}`}
-                    onClick={() => {
-                      soundEngine.playClick(620);
-                      setColorId(col.id);
-                    }}
-                    className={`flex items-center justify-center rounded border transition-all ${
-                      colorId === col.id
-                        ? 'ring-2 ring-white border-white scale-[1.03]'
-                        : 'border-slate-600/80 opacity-85 hover:opacity-100'
-                    }`}
-                    style={{ backgroundColor: col.suit }}
-                    aria-label={`Pilih warna ${col.label}`}
-                  >
-                    <span className="text-[clamp(7px,0.75vw,10px)] font-bold text-white drop-shadow">
-                      {col.label}
-                    </span>
-                  </button>
-                ))}
+            <div className="flex flex-1 min-h-0 gap-[0.55cqw] overflow-hidden">
+              {/* Character Preview Canvas (Frame 0 from player.png) */}
+              <div className="flex-1 min-w-0 min-h-0 h-full rounded-[0.55cqw] border border-cyan-500/35 bg-[#101826] p-[0.3cqw] flex items-center justify-center overflow-hidden">
+                <canvas
+                  ref={previewCanvasRef}
+                  width={160}
+                  height={180}
+                  className="max-h-full max-w-full object-contain rounded"
+                />
+              </div>
+
+              {/* 5 Uniform Color Swatches */}
+              <div className="w-[34%] min-h-0 h-full flex flex-col">
+                <div className="grid grid-cols-1 gap-[0.35cqw] flex-1 min-h-0">
+                  {UNIFORM_COLORS.map((col) => (
+                    <button
+                      key={col.id}
+                      type="button"
+                      title={`Seragam ${col.label}`}
+                      onClick={() => {
+                        soundEngine.playClick(620);
+                        setColorId(col.id);
+                      }}
+                      className={`flex items-center justify-center rounded-[0.35cqw] border transition-all min-h-0 ${
+                        colorId === col.id
+                          ? 'ring-1 sm:ring-2 ring-white border-white scale-[1.03]'
+                          : 'border-slate-600/80 opacity-85 hover:opacity-100'
+                      }`}
+                      style={{ backgroundColor: col.suit }}
+                      aria-label={`Pilih warna ${col.label}`}
+                    >
+                      <span className="text-[clamp(5px,0.72cqw,11px)] font-bold text-white drop-shadow leading-none">
+                        {col.label}
+                      </span>
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
           </div>
@@ -195,30 +203,32 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
             BINGKAI PANEL TENGAH: PILIHAN MODE PERAN
            ================================================================ */}
         <div
-          style={{ left: '39.4%', top: '33.8%', width: '21.8%', height: '53.2%' }}
-          className="absolute flex flex-col justify-between p-[1.1%] text-slate-100"
+          style={{ left: '39.3%', top: '34.0%', width: '22.0%', height: '52.6%' }}
+          className="absolute flex flex-col px-[1.1%] pb-[1.0%] text-slate-100 overflow-hidden"
         >
-          <div className="text-center font-display text-[clamp(10px,1.35vw,16px)] font-bold tracking-wider text-cyan-300 drop-shadow">
-            PILIHAN MODE PERAN
+          <div className="h-[11.2%] flex items-center justify-center shrink-0">
+            <span className="font-display text-[clamp(6px,1.25cqw,18px)] font-bold tracking-wider text-cyan-300 drop-shadow leading-none">
+              PILIHAN MODE PERAN
+            </span>
           </div>
 
-          <div className="flex flex-1 flex-col justify-evenly gap-[4%] pt-[3%]">
+          <div className="flex-1 min-h-0 flex flex-col justify-between pt-[3.5%] gap-[0.65cqw]">
             <button
               type="button"
               onClick={() => {
                 soundEngine.playClick(640);
                 onChangeRolePreference('RANDOM');
               }}
-              className={`flex flex-1 flex-col items-center justify-center rounded-lg border px-2 text-center transition-all ${
+              className={`flex flex-1 min-h-0 flex-col items-center justify-center rounded-[0.6cqw] border px-[0.5cqw] text-center transition-all ${
                 rolePreference === 'RANDOM'
-                  ? 'border-cyan-400 ring-2 ring-cyan-400/70 bg-cyan-500/15 shadow-lg'
+                  ? 'border-cyan-400 ring-1 sm:ring-2 ring-cyan-400/70 bg-cyan-500/15 shadow-lg'
                   : 'border-slate-700/90 bg-slate-900/70 hover:bg-slate-800/80'
               }`}
             >
-              <span className="font-display text-[clamp(9px,1.15vw,14px)] font-bold text-cyan-200">
+              <span className="font-display text-[clamp(6px,1.1cqw,15px)] font-bold text-cyan-200 leading-tight">
                 ACAK (OTOMATIS)
               </span>
-              <span className="text-[clamp(7px,0.78vw,10px)] text-slate-300 mt-0.5">
+              <span className="text-[clamp(4.5px,0.74cqw,11px)] text-slate-300 mt-[0.15cqw] leading-tight">
                 Peran dibagi acak oleh sistem
               </span>
             </button>
@@ -229,16 +239,16 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
                 soundEngine.playClick(640);
                 onChangeRolePreference('TECHNICIAN');
               }}
-              className={`flex flex-1 flex-col items-center justify-center rounded-lg border px-2 text-center transition-all ${
+              className={`flex flex-1 min-h-0 flex-col items-center justify-center rounded-[0.6cqw] border px-[0.5cqw] text-center transition-all ${
                 rolePreference === 'TECHNICIAN'
-                  ? 'border-emerald-400 ring-2 ring-emerald-400/70 bg-emerald-500/15 shadow-lg'
+                  ? 'border-emerald-400 ring-1 sm:ring-2 ring-emerald-400/70 bg-emerald-500/15 shadow-lg'
                   : 'border-slate-700/90 bg-slate-900/70 hover:bg-slate-800/80'
               }`}
             >
-              <span className="font-display text-[clamp(9px,1.15vw,14px)] font-bold text-emerald-300">
+              <span className="font-display text-[clamp(6px,1.1cqw,15px)] font-bold text-emerald-300 leading-tight">
                 TEKNISI
               </span>
-              <span className="text-[clamp(7px,0.78vw,10px)] text-slate-300 mt-0.5">
+              <span className="text-[clamp(4.5px,0.74cqw,11px)] text-slate-300 mt-[0.15cqw] leading-tight">
                 Perbaiki 8 modul &amp; stabilkan reaktor
               </span>
             </button>
@@ -249,17 +259,17 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
                 soundEngine.playClick(640);
                 onChangeRolePreference('SABOTEUR');
               }}
-              className={`flex flex-1 flex-col items-center justify-center rounded-lg border px-2 text-center transition-all ${
+              className={`flex flex-1 min-h-0 flex-col items-center justify-center rounded-[0.6cqw] border px-[0.5cqw] text-center transition-all ${
                 rolePreference === 'SABOTEUR'
-                  ? 'border-rose-400 ring-2 ring-rose-400/70 bg-rose-500/15 shadow-lg'
+                  ? 'border-rose-400 ring-1 sm:ring-2 ring-rose-400/70 bg-rose-500/15 shadow-lg'
                   : 'border-slate-700/90 bg-slate-900/70 hover:bg-slate-800/80'
               }`}
             >
-              <span className="font-display text-[clamp(9px,1.15vw,14px)] font-bold text-rose-300">
+              <span className="font-display text-[clamp(6px,1.1cqw,15px)] font-bold text-rose-300 leading-tight">
                 SABOTEUR
               </span>
-              <span className="text-[clamp(7px,0.78vw,10px)] text-slate-300 mt-0.5">
-                Sabotase modul &amp; picu blackout
+              <span className="text-[clamp(4.5px,0.74cqw,11px)] text-slate-300 mt-[0.15cqw] leading-tight">
+                Sabotase modul &amp; culik teknisi
               </span>
             </button>
           </div>
@@ -269,14 +279,16 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
             BINGKAI PANEL KANAN: MULTIPLAYER LOBBY
            ================================================================ */}
         <div
-          style={{ left: '70.7%', top: '33.8%', width: '22.0%', height: '53.2%' }}
-          className="absolute flex flex-col justify-between p-[1.1%] text-slate-100"
+          style={{ left: '70.3%', top: '34.0%', width: '22.0%', height: '52.6%' }}
+          className="absolute flex flex-col px-[1.1%] pb-[1.0%] text-slate-100 overflow-hidden"
         >
-          <div className="text-center font-display text-[clamp(10px,1.35vw,16px)] font-bold tracking-wider text-cyan-300 drop-shadow">
-            MULTIPLAYER LOBBY
+          <div className="h-[11.2%] flex items-center justify-center shrink-0">
+            <span className="font-display text-[clamp(6px,1.25cqw,18px)] font-bold tracking-wider text-cyan-300 drop-shadow leading-none">
+              MULTIPLAYER LOBBY
+            </span>
           </div>
 
-          <div className="flex flex-1 flex-col justify-evenly gap-[4%] pt-[3%]">
+          <div className="flex-1 min-h-0 flex flex-col justify-between pt-[3.5%] gap-[0.6cqw]">
             <button
               type="button"
               onClick={() => {
@@ -285,14 +297,14 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
                 soundEngine.playClick(700);
                 onCreateHost(name, colorId, false);
               }}
-              className="w-full rounded-lg border border-emerald-400/80 bg-emerald-600/85 hover:bg-emerald-500 py-[5.5%] px-2 font-display text-[clamp(9px,1.1vw,14px)] font-bold text-white shadow-md transition-all active:scale-[0.98]"
+              className="w-full flex-1 min-h-0 flex items-center justify-center rounded-[0.6cqw] border border-emerald-400/80 bg-emerald-600/85 hover:bg-emerald-500 px-[0.5cqw] font-display text-[clamp(6px,1.05cqw,15px)] font-bold text-white shadow-md transition-all active:scale-[0.98] leading-tight"
             >
               BUAT ROOM (HOST)
             </button>
 
-            <div className="rounded-lg border border-slate-700/80 bg-slate-900/70 p-[4%] space-y-[4%]">
-              <div className="flex items-center justify-between gap-2">
-                <label className="text-[clamp(8px,0.88vw,11px)] font-medium text-cyan-200 whitespace-nowrap">
+            <div className="rounded-[0.6cqw] border border-slate-700/80 bg-slate-900/70 p-[0.6cqw] space-y-[0.5cqw] shrink-0">
+              <div className="flex items-center justify-between gap-[0.4cqw]">
+                <label className="text-[clamp(5.5px,0.86cqw,12px)] font-medium text-cyan-200 whitespace-nowrap leading-none">
                   Room Code
                 </label>
                 <input
@@ -304,7 +316,7 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
                     if (formError) setFormError(null);
                   }}
                   placeholder="KODE"
-                  className="w-[52%] rounded bg-[#111927] px-1.5 py-[2.5%] text-center text-[clamp(9px,1.05vw,13px)] font-mono uppercase font-bold tracking-widest text-cyan-200 placeholder:text-slate-500 border border-cyan-500/40 focus:border-cyan-400 focus:outline-none"
+                  className="w-[52%] min-w-0 rounded-[0.35cqw] bg-[#111927] px-[0.35cqw] py-[0.25cqw] text-center text-[clamp(6px,1.02cqw,14px)] font-mono uppercase font-bold tracking-widest text-cyan-200 placeholder:text-slate-500 border border-cyan-500/40 focus:border-cyan-400 focus:outline-none leading-tight"
                   aria-label="Room Code"
                 />
               </div>
@@ -321,7 +333,7 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
                   soundEngine.playClick(660);
                   onJoinRoom(roomCodeInput, name, colorId, false);
                 }}
-                className="w-full rounded-md border border-cyan-400/80 bg-sky-600/90 hover:bg-sky-500 py-[4.5%] px-2 font-display text-[clamp(9px,1.05vw,13px)] font-bold text-white shadow transition-all active:scale-[0.98]"
+                className="w-full rounded-[0.45cqw] border border-cyan-400/80 bg-sky-600/90 hover:bg-sky-500 py-[0.5cqw] px-[0.4cqw] font-display text-[clamp(6px,0.98cqw,14px)] font-bold text-white shadow transition-all active:scale-[0.98] leading-tight"
               >
                 GABUNG ROOM (JOIN)
               </button>
@@ -335,7 +347,7 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
                 soundEngine.playClick(740);
                 onStartSolo(name, colorId, false, rolePreference);
               }}
-              className="w-full rounded-lg border border-amber-400/80 bg-amber-500 hover:bg-amber-400 py-[5.5%] px-2 font-display text-[clamp(9px,1.02vw,13px)] font-bold text-slate-950 shadow-md transition-all active:scale-[0.98]"
+              className="w-full flex-1 min-h-0 flex items-center justify-center rounded-[0.6cqw] border border-amber-400/80 bg-amber-500 hover:bg-amber-400 px-[0.5cqw] font-display text-[clamp(5.8px,0.98cqw,14px)] font-bold text-slate-950 shadow-md transition-all active:scale-[0.98] leading-tight"
             >
               UJI COBA SOLO (+4 BOT AI)
             </button>
@@ -345,7 +357,7 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
         {/* Validation / Network Status Toast inside bottom center */}
         {(formError || connectionStatus) && snapshot?.phase !== 'WAITING_ROOM' && (
           <div
-            className={`absolute left-1/2 bottom-[7.5%] -translate-x-1/2 rounded-lg border px-4 py-1.5 text-xs font-medium shadow-lg whitespace-nowrap ${
+            className={`absolute left-1/2 bottom-[7.5%] -translate-x-1/2 rounded-[0.5cqw] border px-[1.1cqw] py-[0.35cqw] text-[clamp(7px,0.95cqw,14px)] font-medium shadow-lg whitespace-nowrap ${
               formError || connectionError
                 ? 'border-rose-500/70 bg-rose-950/95 text-rose-100'
                 : 'border-cyan-500/60 bg-slate-950/95 text-cyan-200'
@@ -356,119 +368,119 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
         )}
 
         {/* Developer Identity Footer */}
-        <div className="pointer-events-none absolute inset-x-0 bottom-[2.2%] flex justify-center px-4">
-          <div className="rounded-md border border-cyan-500/30 bg-[#0b1222]/85 px-3 py-0.5 text-[clamp(8px,0.95vw,12px)] font-medium tracking-wide text-slate-300 shadow">
+        <div className="pointer-events-none absolute inset-x-0 bottom-[1.8%] flex justify-center px-[1cqw]">
+          <div className="rounded-[0.4cqw] border border-cyan-500/30 bg-[#0b1222]/85 px-[1cqw] py-[0.2cqw] text-[clamp(6px,0.92cqw,13px)] font-medium tracking-wide text-slate-300 shadow">
             Developer Game: <span className="font-semibold text-cyan-300">Irham Halik, S.Pd, M.Pd</span>
           </div>
         </div>
+      </div>
 
-        {/* WAITING ROOM MODAL OVERLAY */}
-        {snapshot && snapshot.phase === 'WAITING_ROOM' && (
-          <div className="absolute inset-0 z-40 flex items-center justify-center bg-slate-950/80 p-4">
-            <div className="w-full max-w-xl rounded-xl border border-cyan-500/40 bg-[#0d1526]/95 p-5 sm:p-6 shadow-2xl space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-3.5">
-                <div>
-                  <h2 className="font-display text-xl font-bold text-slate-100">
-                    Ruang Tunggu Misi Reaktor
-                  </h2>
-                  <p className="text-xs text-slate-400">
-                    Bagikan Room Code 4 huruf kepada siswa lain untuk bergabung
-                  </p>
-                </div>
-
-                <div className="flex items-center gap-2 rounded-lg border border-cyan-500/50 bg-slate-900 px-3.5 py-2">
-                  <div>
-                    <div className="text-[10px] text-slate-400">Room Code</div>
-                    <div className="font-mono-tabular text-xl font-bold tracking-widest text-cyan-300">
-                      {snapshot.roomCode}
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      navigator.clipboard?.writeText(snapshot.roomCode);
-                      setCopied(true);
-                      setTimeout(() => setCopied(false), 1500);
-                    }}
-                    className="flex h-8 w-8 items-center justify-center rounded border border-slate-700 text-slate-300 hover:bg-slate-800"
-                    title="Salin Room Code"
-                  >
-                    {copied ? <Check className="h-4 w-4 text-emerald-400" /> : <Copy className="h-4 w-4" />}
-                  </button>
-                </div>
-              </div>
-
+      {/* WAITING ROOM MODAL OVERLAY (responsive across mobile & desktop) */}
+      {snapshot && snapshot.phase === 'WAITING_ROOM' && (
+        <div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/85 p-3 sm:p-4">
+          <div className="w-full max-w-xl max-h-[92dvh] overflow-y-auto lab-scroll rounded-xl border border-cyan-500/40 bg-[#0d1526]/95 p-4 sm:p-6 shadow-2xl space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-3.5">
               <div>
-                <div className="flex items-center justify-between text-xs text-slate-400 mb-2">
-                  <span>Daftar Siswa di Ruangan ({Object.keys(snapshot.players).length}/10)</span>
-                  <span>
-                    Mode Peran:{' '}
-                    <strong className="text-cyan-300">
-                      {rolePreference === 'RANDOM'
-                        ? 'Acak'
-                        : rolePreference === 'TECHNICIAN'
-                        ? 'Teknisi'
-                        : 'Saboteur'}
-                    </strong>
-                  </span>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-48 overflow-y-auto lab-scroll">
-                  {Object.values(snapshot.players).map((p) => {
-                    const pal = UNIFORM_COLORS.find((c) => c.id === p.colorId) || UNIFORM_COLORS[0];
-                    return (
-                      <div
-                        key={p.id}
-                        className="flex items-center justify-between rounded-lg border border-slate-800 bg-slate-900/80 px-3 py-2"
-                      >
-                        <div className="flex items-center gap-2 min-w-0">
-                          <span
-                            className="h-3.5 w-3.5 rounded-sm shrink-0"
-                            style={{ backgroundColor: pal.helmet }}
-                          />
-                          <span className="text-sm font-semibold text-slate-100 truncate">
-                            {p.name}
-                          </span>
-                        </div>
-                        <span className="text-[11px] font-mono-tabular text-slate-400">
-                          {p.isHost ? 'Host' : p.id === localPlayerId ? 'Anda' : 'Siap'}
-                        </span>
-                      </div>
-                    );
-                  })}
-                </div>
+                <h2 className="font-display text-lg sm:text-xl font-bold text-slate-100">
+                  Ruang Tunggu Misi Reaktor
+                </h2>
+                <p className="text-xs text-slate-400">
+                  Bagikan Room Code 4 huruf kepada siswa lain untuk bergabung
+                </p>
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-800">
+              <div className="flex items-center gap-2 rounded-lg border border-cyan-500/50 bg-slate-900 px-3.5 py-2">
+                <div>
+                  <div className="text-[10px] text-slate-400">Room Code</div>
+                  <div className="font-mono-tabular text-xl font-bold tracking-widest text-cyan-300">
+                    {snapshot.roomCode}
+                  </div>
+                </div>
                 <button
                   type="button"
-                  onClick={onLeaveWaitingRoom}
-                  className="rounded-lg border border-slate-700 bg-slate-900 px-4 py-2 text-sm font-medium text-slate-300 hover:bg-slate-800 transition-colors"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(snapshot.roomCode);
+                    setCopied(true);
+                    setTimeout(() => setCopied(false), 1500);
+                  }}
+                  className="flex h-8 w-8 items-center justify-center rounded border border-slate-700 text-slate-300 hover:bg-slate-800"
+                  title="Salin Room Code"
                 >
-                  Keluar
+                  {copied ? <Check className="h-4 w-4 text-emerald-400" /> : <Copy className="h-4 w-4" />}
                 </button>
-
-                {isHost ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      soundEngine.playClick(740);
-                      onStartMultiplayerRound();
-                    }}
-                    className="inline-flex items-center gap-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 px-5 py-2.5 text-sm font-bold text-slate-950 transition-colors"
-                  >
-                    <Play className="h-4 w-4" />
-                    <span>MULAI MISI SEKARANG</span>
-                  </button>
-                ) : (
-                  <div className="text-xs text-cyan-300">
-                    Menunggu Host menekan MULAI MISI SEKARANG...
-                  </div>
-                )}
               </div>
             </div>
+
+            <div>
+              <div className="flex items-center justify-between text-xs text-slate-400 mb-2">
+                <span>Daftar Siswa di Ruangan ({Object.keys(snapshot.players).length}/10)</span>
+                <span>
+                  Mode Peran:{' '}
+                  <strong className="text-cyan-300">
+                    {rolePreference === 'RANDOM'
+                      ? 'Acak'
+                      : rolePreference === 'TECHNICIAN'
+                      ? 'Teknisi'
+                      : 'Saboteur'}
+                  </strong>
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-48 overflow-y-auto lab-scroll">
+                {Object.values(snapshot.players).map((p) => {
+                  const pal = UNIFORM_COLORS.find((c) => c.id === p.colorId) || UNIFORM_COLORS[0];
+                  return (
+                    <div
+                      key={p.id}
+                      className="flex items-center justify-between rounded-lg border border-slate-800 bg-slate-900/80 px-3 py-2"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span
+                          className="h-3.5 w-3.5 rounded-sm shrink-0"
+                          style={{ backgroundColor: pal.helmet }}
+                        />
+                        <span className="text-sm font-semibold text-slate-100 truncate">
+                          {p.name}
+                        </span>
+                      </div>
+                      <span className="text-[11px] font-mono-tabular text-slate-400">
+                        {p.isHost ? 'Host' : p.id === localPlayerId ? 'Anda' : 'Siap'}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-800">
+              <button
+                type="button"
+                onClick={onLeaveWaitingRoom}
+                className="rounded-lg border border-slate-700 bg-slate-900 px-4 py-2 text-sm font-medium text-slate-300 hover:bg-slate-800 transition-colors"
+              >
+                Keluar
+              </button>
+
+              {isHost ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playClick(740);
+                    onStartMultiplayerRound();
+                  }}
+                  className="inline-flex items-center gap-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 px-5 py-2.5 text-sm font-bold text-slate-950 transition-colors"
+                >
+                  <Play className="h-4 w-4" />
+                  <span>MULAI MISI SEKARANG</span>
+                </button>
+              ) : (
+                <div className="text-xs text-cyan-300">
+                  Menunggu Host menekan MULAI MISI SEKARANG...
+                </div>
+              )}
+            </div>
           </div>
-        )}
-      </div>
+        </div>
+      )}
     </div>
   );
 };

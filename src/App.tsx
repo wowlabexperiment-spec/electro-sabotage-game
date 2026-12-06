@@ -28,6 +28,8 @@ import {
   STATION_AREA_RADIUS,
   VIEWPORT_HEIGHT,
   VIEWPORT_WIDTH,
+  WORLD_HEIGHT,
+  WORLD_WIDTH,
   createInitialStations,
   findNearestInteractable,
   findNearestKidnapTarget,
@@ -49,6 +51,12 @@ export default function App() {
   const [connError, setConnError] = useState(false);
   const [muted, setMuted] = useState(false);
   const [paused, setPaused] = useState(false);
+  const [confirmExit, setConfirmExit] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [canvasSize, setCanvasSize] = useState<{ width: number; height: number }>({
+    width: VIEWPORT_WIDTH,
+    height: VIEWPORT_HEIGHT,
+  });
   const [rolePreference, setRolePreference] = useState<RolePreference>('RANDOM');
   const [activePuzzle, setActivePuzzle] = useState<ActivePuzzle | null>(null);
 
@@ -71,8 +79,43 @@ export default function App() {
   }, [activePuzzle]);
 
   useEffect(() => {
-    pausedRef.current = paused;
-  }, [paused]);
+    pausedRef.current = paused || confirmExit;
+  }, [paused, confirmExit]);
+
+  // Adaptive Full-Screen Canvas Viewport (1:1 square pixels, fills 100% of any device screen)
+  useEffect(() => {
+    const updateViewport = () => {
+      const cw = window.innerWidth;
+      const ch = window.innerHeight;
+      const aspect = cw / Math.max(1, ch);
+      let w: number;
+      let h: number;
+      if (aspect >= 1) {
+        h = Math.max(580, Math.min(820, Math.round(960 / Math.sqrt(aspect))));
+        w = Math.round(h * aspect);
+      } else {
+        w = Math.max(540, Math.min(760, Math.round(960 * Math.sqrt(aspect))));
+        h = Math.round(w / aspect);
+      }
+      w = Math.min(WORLD_WIDTH, w);
+      h = Math.min(WORLD_HEIGHT, h);
+      rendererRef.current.setViewportSize(w, h);
+      setCanvasSize((prev) => (prev.width === w && prev.height === h ? prev : { width: w, height: h }));
+    };
+
+    updateViewport();
+    window.addEventListener('resize', updateViewport);
+    return () => window.removeEventListener('resize', updateViewport);
+  }, []);
+
+  // Track browser fullscreen state
+  useEffect(() => {
+    const onFsChange = () => {
+      setIsFullscreen(Boolean(document.fullscreenElement));
+    };
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => document.removeEventListener('fullscreenchange', onFsChange);
+  }, []);
 
   // Load external GitHub assets with chroma-key processing on mount
   useEffect(() => {
@@ -235,7 +278,11 @@ export default function App() {
           engineRef.current?.setLocalRepairing(null);
           setActivePuzzle(null);
         } else if (engineRef.current?.snapshot?.phase === 'PLAYING') {
-          setPaused((prev) => !prev);
+          setConfirmExit((prevExit) => {
+            if (prevExit) return false;
+            setPaused((prev) => !prev);
+            return false;
+          });
         }
         return;
       }
@@ -496,8 +543,21 @@ export default function App() {
     soundEngine.setMuted(next);
   };
 
+  const handleToggleFullscreen = () => {
+    try {
+      if (!document.fullscreenElement) {
+        document.documentElement.requestFullscreen?.().catch(() => {});
+      } else {
+        document.exitFullscreen?.().catch(() => {});
+      }
+    } catch {
+      // ignore inside restricted iframes
+    }
+  };
+
   const handleBackToLobby = () => {
     setPaused(false);
+    setConfirmExit(false);
     setActivePuzzle(null);
     setConnStatus(null);
     setConnError(false);
@@ -509,17 +569,14 @@ export default function App() {
 
   return (
     <div className="relative flex h-dvh w-screen items-center justify-center bg-[#060a14] overflow-hidden select-none">
-      {/* Isolated Responsive 16:9 HTML5 Canvas Playfield fitted strictly within viewport */}
-      <div className="relative flex items-center justify-center w-full h-full p-0 sm:p-2">
-        <canvas
-          ref={canvasRef}
-          width={VIEWPORT_WIDTH}
-          height={VIEWPORT_HEIGHT}
-          onClick={handleCanvasClick}
-          style={{ width: 'min(100%, calc((100dvh - 1rem) * 16 / 9))' }}
-          className="aspect-video h-auto max-h-full rounded-none sm:rounded-xl border-0 sm:border border-slate-800 bg-[#0f172a] shadow-2xl cursor-crosshair"
-        />
-      </div>
+      {/* Adaptive Full-Screen HTML5 Canvas Playfield */}
+      <canvas
+        ref={canvasRef}
+        width={canvasSize.width}
+        height={canvasSize.height}
+        onClick={handleCanvasClick}
+        className="block h-full w-full bg-[#0f172a] cursor-crosshair"
+      />
 
       {/* Lobby / Waiting Room */}
       {(!snapshot || snapshot.phase === 'LOBBY' || snapshot.phase === 'WAITING_ROOM') && (
@@ -555,11 +612,14 @@ export default function App() {
             snapshot={snapshot}
             localPlayer={localPlayer}
             muted={muted}
+            isFullscreen={isFullscreen}
             onToggleMute={handleToggleMute}
+            onToggleFullscreen={handleToggleFullscreen}
             onOpenPause={() => setPaused(true)}
+            onRequestExit={() => setConfirmExit(true)}
           />
 
-          {!activePuzzle && !paused && !localPlayer.ejected && !localPlayer.kidnapped && (
+          {!activePuzzle && !paused && !confirmExit && !localPlayer.ejected && !localPlayer.kidnapped && (
             <TouchControls
               onVectorChange={(vx, vy) => {
                 joystickVecRef.current = { x: vx, y: vy };
@@ -635,7 +695,7 @@ export default function App() {
       )}
 
       {/* Pause Modal */}
-      {paused && snapshot?.phase === 'PLAYING' && (
+      {paused && !confirmExit && snapshot?.phase === 'PLAYING' && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4">
           <div className="w-full max-w-sm rounded-xl border border-slate-700 bg-[#0d1526] p-6 shadow-2xl space-y-4">
             <h2 className="font-display text-xl font-bold text-slate-100">Misi Dijeda</h2>
@@ -653,9 +713,37 @@ export default function App() {
               <button
                 type="button"
                 onClick={handleBackToLobby}
-                className="w-full rounded-lg border border-slate-700 bg-slate-900 hover:bg-slate-800 py-2.5 text-sm font-medium text-slate-300 transition-colors"
+                className="w-full rounded-lg border border-rose-500/50 bg-rose-950/70 hover:bg-rose-900 py-2.5 text-sm font-semibold text-rose-100 transition-colors"
               >
                 Keluar ke Lobi
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Exit Confirmation Modal */}
+      {confirmExit && snapshot && snapshot.phase !== 'LOBBY' && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4">
+          <div className="w-full max-w-sm rounded-xl border border-rose-500/40 bg-[#0d1526] p-6 shadow-2xl space-y-4">
+            <h2 className="font-display text-xl font-bold text-slate-100">Keluar dari Game?</h2>
+            <p className="text-xs text-slate-300 leading-relaxed">
+              Anda akan meninggalkan ruangan <span className="font-mono font-bold text-cyan-300">{snapshot.roomCode}</span> dan kembali ke layar Lobi utama.
+            </p>
+            <div className="flex items-center gap-2.5 pt-2">
+              <button
+                type="button"
+                onClick={() => setConfirmExit(false)}
+                className="flex-1 rounded-lg border border-slate-700 bg-slate-900 hover:bg-slate-800 py-2.5 text-sm font-medium text-slate-200 transition-colors"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={handleBackToLobby}
+                className="flex-1 rounded-lg bg-rose-600 hover:bg-rose-500 py-2.5 text-sm font-semibold text-white transition-colors"
+              >
+                Ya, Keluar
               </button>
             </div>
           </div>

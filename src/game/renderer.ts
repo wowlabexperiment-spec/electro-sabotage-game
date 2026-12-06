@@ -47,8 +47,15 @@ export class LabCanvasRenderer {
   }));
 
   private shakeIntensity = 0;
+  private viewportW = VIEWPORT_WIDTH;
+  private viewportH = VIEWPORT_HEIGHT;
   public cameraX = (WORLD_WIDTH - VIEWPORT_WIDTH) / 2;
   public cameraY = (WORLD_HEIGHT - VIEWPORT_HEIGHT) / 2;
+
+  public setViewportSize(w: number, h: number): void {
+    this.viewportW = Math.max(320, Math.round(w));
+    this.viewportH = Math.max(320, Math.round(h));
+  }
 
   public triggerShake(amount: number): void {
     this.shakeIntensity = Math.min(14, Math.max(this.shakeIntensity, amount));
@@ -85,17 +92,17 @@ export class LabCanvasRenderer {
     let desiredY: number;
 
     if (targetX !== null && targetY !== null) {
-      desiredX = targetX - VIEWPORT_WIDTH / 2;
-      desiredY = targetY - VIEWPORT_HEIGHT / 2;
+      desiredX = targetX - this.viewportW / 2;
+      desiredY = targetY - this.viewportH / 2;
     } else {
-      const centerX = (WORLD_WIDTH - VIEWPORT_WIDTH) / 2;
-      const centerY = (WORLD_HEIGHT - VIEWPORT_HEIGHT) / 2;
+      const centerX = (WORLD_WIDTH - this.viewportW) / 2;
+      const centerY = (WORLD_HEIGHT - this.viewportH) / 2;
       desiredX = centerX + Math.sin(timeSec * 0.16) * 420;
       desiredY = centerY + Math.cos(timeSec * 0.13) * 260;
     }
 
-    const maxCamX = Math.max(0, WORLD_WIDTH - VIEWPORT_WIDTH);
-    const maxCamY = Math.max(0, WORLD_HEIGHT - VIEWPORT_HEIGHT);
+    const maxCamX = Math.max(0, WORLD_WIDTH - this.viewportW);
+    const maxCamY = Math.max(0, WORLD_HEIGHT - this.viewportH);
     desiredX = Math.max(0, Math.min(maxCamX, desiredX));
     desiredY = Math.max(0, Math.min(maxCamY, desiredY));
 
@@ -166,7 +173,7 @@ export class LabCanvasRenderer {
     shiftMinimapUp: boolean
   ): void {
     ctx.save();
-    ctx.clearRect(0, 0, VIEWPORT_WIDTH, VIEWPORT_HEIGHT);
+    ctx.clearRect(0, 0, this.viewportW, this.viewportH);
 
     const shakeX = this.shakeIntensity > 0.2 ? (Math.random() - 0.5) * this.shakeIntensity : 0;
     const shakeY = this.shakeIntensity > 0.2 ? (Math.random() - 0.5) * this.shakeIntensity : 0;
@@ -640,7 +647,7 @@ export class LabCanvasRenderer {
     grad.addColorStop(0.55, `rgba(2, 6, 23, ${(0.84 * flicker).toFixed(2)})`);
     grad.addColorStop(1, `rgba(2, 6, 23, ${(0.96 * flicker).toFixed(2)})`);
     ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, VIEWPORT_WIDTH, VIEWPORT_HEIGHT);
+    ctx.fillRect(0, 0, this.viewportW, this.viewportH);
     ctx.restore();
   }
 
@@ -719,10 +726,11 @@ export class LabCanvasRenderer {
     localPlayerId: string | null,
     shiftUp: boolean
   ): void {
-    const mapW = 204;
-    const mapH = 136;
-    const x0 = 16;
-    const y0 = shiftUp ? VIEWPORT_HEIGHT - mapH - 134 : VIEWPORT_HEIGHT - mapH - 16;
+    const compact = this.viewportW < 760;
+    const mapW = compact ? 156 : 204;
+    const mapH = compact ? 104 : 136;
+    const x0 = compact ? 12 : 16;
+    const y0 = shiftUp ? this.viewportH - mapH - (compact ? 116 : 134) : this.viewportH - mapH - 16;
     const sx = mapW / WORLD_WIDTH;
     const sy = mapH / WORLD_HEIGHT;
 
@@ -749,8 +757,8 @@ export class LabCanvasRenderer {
     ctx.strokeRect(
       x0 + this.cameraX * sx,
       y0 + this.cameraY * sy,
-      VIEWPORT_WIDTH * sx,
-      VIEWPORT_HEIGHT * sy
+      this.viewportW * sx,
+      this.viewportH * sy
     );
 
     // Central Emergency Console marker
