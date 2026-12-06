@@ -1,0 +1,474 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { Check, Copy, Play } from 'lucide-react';
+import { soundEngine } from '../audio/soundEngine';
+import { LOBBY_ASSET_URL, gameAssets } from '../game/assets';
+import { Role, RoomSnapshot, UNIFORM_COLORS } from '../game/types';
+
+export type RolePreference = 'RANDOM' | Role;
+
+interface LobbyOverlayProps {
+  snapshot: RoomSnapshot | null;
+  localPlayerId: string;
+  isHost: boolean;
+  connectionStatus: string | null;
+  connectionError: boolean;
+  rolePreference: RolePreference;
+  onChangeRolePreference: (pref: RolePreference) => void;
+  onCreateHost: (name: string, colorId: string, visorOn: boolean) => void;
+  onJoinRoom: (code: string, name: string, colorId: string, visorOn: boolean) => void;
+  onStartSolo: (name: string, colorId: string, visorOn: boolean, pref: RolePreference) => void;
+  onStartMultiplayerRound: () => void;
+  onLeaveWaitingRoom: () => void;
+}
+
+export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
+  snapshot,
+  localPlayerId,
+  isHost,
+  connectionStatus,
+  connectionError,
+  rolePreference,
+  onChangeRolePreference,
+  onCreateHost,
+  onJoinRoom,
+  onStartSolo,
+  onStartMultiplayerRound,
+  onLeaveWaitingRoom,
+}) => {
+  const [studentName, setStudentName] = useState('');
+  const [colorId, setColorId] = useState<string>(UNIFORM_COLORS[0].id);
+  const [roomCodeInput, setRoomCodeInput] = useState('');
+  const [formError, setFormError] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+  const [lobbySrc, setLobbySrc] = useState<string>(LOBBY_ASSET_URL);
+  const [assetsTick, setAssetsTick] = useState(0);
+
+  const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  // Re-render character preview canvas when sprite sheet loads or color/visor changes
+  useEffect(() => {
+    const unsub = gameAssets.subscribe(() => setAssetsTick((t) => t + 1));
+    return unsub;
+  }, []);
+
+  useEffect(() => {
+    const canvas = previewCanvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = '#101826';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    // Subtle floor glow in preview box
+    const pal = UNIFORM_COLORS.find((c) => c.id === colorId) || UNIFORM_COLORS[0];
+    ctx.strokeStyle = pal.helmet;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.ellipse(canvas.width / 2, canvas.height - 20, 38, 10, 0, 0, Math.PI * 2);
+    ctx.stroke();
+
+    const assets = gameAssets.state;
+    const sheet = assets.spriteVariants[colorId] || assets.spriteBaseCanvas;
+    if (assets.spriteReady && sheet && assets.frameWidth > 0) {
+      const fw = assets.frameWidth;
+      const fh = assets.frameHeight;
+      const sy = Math.floor(fh * 0.22);
+      const sh = Math.floor(fh * 0.56);
+      const targetH = canvas.height - 26;
+      const targetW = (fw / sh) * targetH;
+      const dx = (canvas.width - targetW) / 2;
+      const dy = 10;
+
+      ctx.drawImage(sheet, 0, sy, fw, sh, dx, dy, targetW, targetH);
+    } else {
+      // Fallback silhouette while sprite loads
+      ctx.fillStyle = pal.suit;
+      ctx.beginPath();
+      ctx.roundRect(canvas.width / 2 - 22, 72, 44, 52, 10);
+      ctx.fill();
+      ctx.fillStyle = pal.helmet;
+      ctx.beginPath();
+      ctx.arc(canvas.width / 2, 56, 22, Math.PI, 0);
+      ctx.fill();
+    }
+  }, [colorId, assetsTick]);
+
+  const validateName = (): string | null => {
+    const clean = studentName.trim();
+    if (clean.length < 2) {
+      setFormError('Isi Nama Siswa terlebih dahulu (misal: Bayu).');
+      return null;
+    }
+    setFormError(null);
+    return clean;
+  };
+
+  return (
+    <div className="fixed inset-0 z-30 flex h-dvh w-screen items-center justify-center bg-[#090d16] p-2 sm:p-3 overflow-hidden">
+      {/* 16:9 Interactive Lobby Container scaled to always fit both width and height of any screen */}
+      <div
+        style={{ width: 'min(100%, calc((100dvh - 1rem) * 16 / 9), 1152px)' }}
+        className="aspect-video relative mx-auto shadow-2xl rounded-xl overflow-hidden border border-slate-800 bg-[#090d16]"
+      >
+        <img
+          src={lobbySrc}
+          alt="Lobby Electro-Sabotage"
+          onError={() => {
+            if (lobbySrc !== '/assets/lobby.jpg') setLobbySrc('/assets/lobby.jpg');
+          }}
+          className="h-full w-full object-cover select-none pointer-events-none"
+        />
+
+        {/* ================================================================
+            BINGKAI PANEL KIRI: PROFIL SISWA
+           ================================================================ */}
+        <div
+          style={{ left: '8.3%', top: '33.8%', width: '21.8%', height: '53.2%' }}
+          className="absolute flex flex-col justify-between p-[1.1%] text-slate-100"
+        >
+          <div className="text-center font-display text-[clamp(10px,1.35vw,16px)] font-bold tracking-wider text-cyan-300 drop-shadow">
+            PROFIL SISWA
+          </div>
+
+          <div className="space-y-[2%]">
+            <label className="block text-[clamp(8px,0.95vw,12px)] font-medium text-cyan-100/90">
+              Nama Siswa
+            </label>
+            <input
+              type="text"
+              maxLength={22}
+              value={studentName}
+              onChange={(e) => {
+                setStudentName(e.target.value);
+                if (formError) setFormError(null);
+              }}
+              placeholder="Bayu"
+              className="w-full rounded-md bg-[#111927] px-2 py-[3.5%] text-[clamp(9px,1.1vw,14px)] font-mono text-cyan-200 placeholder:text-slate-500 border border-cyan-500/40 focus:border-cyan-400 focus:outline-none"
+              aria-label="Nama Siswa"
+            />
+          </div>
+
+          <div className="flex flex-1 min-h-0 gap-[4%] pt-[2%] overflow-hidden">
+            {/* Character Preview Canvas (Frame 0 from player.png) */}
+            <div className="flex-1 min-w-0 min-h-0 h-full rounded-lg border border-cyan-500/35 bg-[#101826] p-[2%] flex items-center justify-center overflow-hidden">
+              <canvas
+                ref={previewCanvasRef}
+                width={160}
+                height={180}
+                className="max-h-full max-w-full object-contain rounded"
+              />
+            </div>
+
+            {/* 5 Uniform Color Swatches */}
+            <div className="w-[34%] min-h-0 h-full flex flex-col justify-between">
+              <div className="grid grid-cols-1 gap-[4%] flex-1 min-h-0">
+                {UNIFORM_COLORS.map((col) => (
+                  <button
+                    key={col.id}
+                    type="button"
+                    title={`Seragam ${col.label}`}
+                    onClick={() => {
+                      soundEngine.playClick(620);
+                      setColorId(col.id);
+                    }}
+                    className={`flex items-center justify-center rounded border transition-all ${
+                      colorId === col.id
+                        ? 'ring-2 ring-white border-white scale-[1.03]'
+                        : 'border-slate-600/80 opacity-85 hover:opacity-100'
+                    }`}
+                    style={{ backgroundColor: col.suit }}
+                    aria-label={`Pilih warna ${col.label}`}
+                  >
+                    <span className="text-[clamp(7px,0.75vw,10px)] font-bold text-white drop-shadow">
+                      {col.label}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* ================================================================
+            BINGKAI PANEL TENGAH: PILIHAN MODE PERAN
+           ================================================================ */}
+        <div
+          style={{ left: '39.4%', top: '33.8%', width: '21.8%', height: '53.2%' }}
+          className="absolute flex flex-col justify-between p-[1.1%] text-slate-100"
+        >
+          <div className="text-center font-display text-[clamp(10px,1.35vw,16px)] font-bold tracking-wider text-cyan-300 drop-shadow">
+            PILIHAN MODE PERAN
+          </div>
+
+          <div className="flex flex-1 flex-col justify-evenly gap-[4%] pt-[3%]">
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playClick(640);
+                onChangeRolePreference('RANDOM');
+              }}
+              className={`flex flex-1 flex-col items-center justify-center rounded-lg border px-2 text-center transition-all ${
+                rolePreference === 'RANDOM'
+                  ? 'border-cyan-400 ring-2 ring-cyan-400/70 bg-cyan-500/15 shadow-lg'
+                  : 'border-slate-700/90 bg-slate-900/70 hover:bg-slate-800/80'
+              }`}
+            >
+              <span className="font-display text-[clamp(9px,1.15vw,14px)] font-bold text-cyan-200">
+                ACAK (OTOMATIS)
+              </span>
+              <span className="text-[clamp(7px,0.78vw,10px)] text-slate-300 mt-0.5">
+                Peran dibagi acak oleh sistem
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playClick(640);
+                onChangeRolePreference('TECHNICIAN');
+              }}
+              className={`flex flex-1 flex-col items-center justify-center rounded-lg border px-2 text-center transition-all ${
+                rolePreference === 'TECHNICIAN'
+                  ? 'border-emerald-400 ring-2 ring-emerald-400/70 bg-emerald-500/15 shadow-lg'
+                  : 'border-slate-700/90 bg-slate-900/70 hover:bg-slate-800/80'
+              }`}
+            >
+              <span className="font-display text-[clamp(9px,1.15vw,14px)] font-bold text-emerald-300">
+                TEKNISI
+              </span>
+              <span className="text-[clamp(7px,0.78vw,10px)] text-slate-300 mt-0.5">
+                Perbaiki 8 modul &amp; stabilkan reaktor
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playClick(640);
+                onChangeRolePreference('SABOTEUR');
+              }}
+              className={`flex flex-1 flex-col items-center justify-center rounded-lg border px-2 text-center transition-all ${
+                rolePreference === 'SABOTEUR'
+                  ? 'border-rose-400 ring-2 ring-rose-400/70 bg-rose-500/15 shadow-lg'
+                  : 'border-slate-700/90 bg-slate-900/70 hover:bg-slate-800/80'
+              }`}
+            >
+              <span className="font-display text-[clamp(9px,1.15vw,14px)] font-bold text-rose-300">
+                SABOTEUR
+              </span>
+              <span className="text-[clamp(7px,0.78vw,10px)] text-slate-300 mt-0.5">
+                Sabotase modul &amp; picu blackout
+              </span>
+            </button>
+          </div>
+        </div>
+
+        {/* ================================================================
+            BINGKAI PANEL KANAN: MULTIPLAYER LOBBY
+           ================================================================ */}
+        <div
+          style={{ left: '70.7%', top: '33.8%', width: '22.0%', height: '53.2%' }}
+          className="absolute flex flex-col justify-between p-[1.1%] text-slate-100"
+        >
+          <div className="text-center font-display text-[clamp(10px,1.35vw,16px)] font-bold tracking-wider text-cyan-300 drop-shadow">
+            MULTIPLAYER LOBBY
+          </div>
+
+          <div className="flex flex-1 flex-col justify-evenly gap-[4%] pt-[3%]">
+            <button
+              type="button"
+              onClick={() => {
+                const name = validateName();
+                if (!name) return;
+                soundEngine.playClick(700);
+                onCreateHost(name, colorId, false);
+              }}
+              className="w-full rounded-lg border border-emerald-400/80 bg-emerald-600/85 hover:bg-emerald-500 py-[5.5%] px-2 font-display text-[clamp(9px,1.1vw,14px)] font-bold text-white shadow-md transition-all active:scale-[0.98]"
+            >
+              BUAT ROOM (HOST)
+            </button>
+
+            <div className="rounded-lg border border-slate-700/80 bg-slate-900/70 p-[4%] space-y-[4%]">
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-[clamp(8px,0.88vw,11px)] font-medium text-cyan-200 whitespace-nowrap">
+                  Room Code
+                </label>
+                <input
+                  type="text"
+                  maxLength={4}
+                  value={roomCodeInput}
+                  onChange={(e) => {
+                    setRoomCodeInput(e.target.value.toUpperCase());
+                    if (formError) setFormError(null);
+                  }}
+                  placeholder="KODE"
+                  className="w-[52%] rounded bg-[#111927] px-1.5 py-[2.5%] text-center text-[clamp(9px,1.05vw,13px)] font-mono uppercase font-bold tracking-widest text-cyan-200 placeholder:text-slate-500 border border-cyan-500/40 focus:border-cyan-400 focus:outline-none"
+                  aria-label="Room Code"
+                />
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  const name = validateName();
+                  if (!name) return;
+                  if (roomCodeInput.trim().length < 4) {
+                    setFormError('Masukkan 4 karakter Room Code dari Host terlebih dahulu.');
+                    return;
+                  }
+                  soundEngine.playClick(660);
+                  onJoinRoom(roomCodeInput, name, colorId, false);
+                }}
+                className="w-full rounded-md border border-cyan-400/80 bg-sky-600/90 hover:bg-sky-500 py-[4.5%] px-2 font-display text-[clamp(9px,1.05vw,13px)] font-bold text-white shadow transition-all active:scale-[0.98]"
+              >
+                GABUNG ROOM (JOIN)
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                const name = validateName();
+                if (!name) return;
+                soundEngine.playClick(740);
+                onStartSolo(name, colorId, false, rolePreference);
+              }}
+              className="w-full rounded-lg border border-amber-400/80 bg-amber-500 hover:bg-amber-400 py-[5.5%] px-2 font-display text-[clamp(9px,1.02vw,13px)] font-bold text-slate-950 shadow-md transition-all active:scale-[0.98]"
+            >
+              UJI COBA SOLO (+4 BOT AI)
+            </button>
+          </div>
+        </div>
+
+        {/* Validation / Network Status Toast inside bottom center */}
+        {(formError || connectionStatus) && snapshot?.phase !== 'WAITING_ROOM' && (
+          <div
+            className={`absolute left-1/2 bottom-[7.5%] -translate-x-1/2 rounded-lg border px-4 py-1.5 text-xs font-medium shadow-lg whitespace-nowrap ${
+              formError || connectionError
+                ? 'border-rose-500/70 bg-rose-950/95 text-rose-100'
+                : 'border-cyan-500/60 bg-slate-950/95 text-cyan-200'
+            }`}
+          >
+            {formError || connectionStatus}
+          </div>
+        )}
+
+        {/* Developer Identity Footer */}
+        <div className="pointer-events-none absolute inset-x-0 bottom-[2.2%] flex justify-center px-4">
+          <div className="rounded-md border border-cyan-500/30 bg-[#0b1222]/85 px-3 py-0.5 text-[clamp(8px,0.95vw,12px)] font-medium tracking-wide text-slate-300 shadow">
+            Developer Game: <span className="font-semibold text-cyan-300">Irham Halik, S.Pd, M.Pd</span>
+          </div>
+        </div>
+
+        {/* WAITING ROOM MODAL OVERLAY */}
+        {snapshot && snapshot.phase === 'WAITING_ROOM' && (
+          <div className="absolute inset-0 z-40 flex items-center justify-center bg-slate-950/80 p-4">
+            <div className="w-full max-w-xl rounded-xl border border-cyan-500/40 bg-[#0d1526]/95 p-5 sm:p-6 shadow-2xl space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-3.5">
+                <div>
+                  <h2 className="font-display text-xl font-bold text-slate-100">
+                    Ruang Tunggu Misi Reaktor
+                  </h2>
+                  <p className="text-xs text-slate-400">
+                    Bagikan Room Code 4 huruf kepada siswa lain untuk bergabung
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-2 rounded-lg border border-cyan-500/50 bg-slate-900 px-3.5 py-2">
+                  <div>
+                    <div className="text-[10px] text-slate-400">Room Code</div>
+                    <div className="font-mono-tabular text-xl font-bold tracking-widest text-cyan-300">
+                      {snapshot.roomCode}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(snapshot.roomCode);
+                      setCopied(true);
+                      setTimeout(() => setCopied(false), 1500);
+                    }}
+                    className="flex h-8 w-8 items-center justify-center rounded border border-slate-700 text-slate-300 hover:bg-slate-800"
+                    title="Salin Room Code"
+                  >
+                    {copied ? <Check className="h-4 w-4 text-emerald-400" /> : <Copy className="h-4 w-4" />}
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between text-xs text-slate-400 mb-2">
+                  <span>Daftar Siswa di Ruangan ({Object.keys(snapshot.players).length}/10)</span>
+                  <span>
+                    Mode Peran:{' '}
+                    <strong className="text-cyan-300">
+                      {rolePreference === 'RANDOM'
+                        ? 'Acak'
+                        : rolePreference === 'TECHNICIAN'
+                        ? 'Teknisi'
+                        : 'Saboteur'}
+                    </strong>
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-48 overflow-y-auto lab-scroll">
+                  {Object.values(snapshot.players).map((p) => {
+                    const pal = UNIFORM_COLORS.find((c) => c.id === p.colorId) || UNIFORM_COLORS[0];
+                    return (
+                      <div
+                        key={p.id}
+                        className="flex items-center justify-between rounded-lg border border-slate-800 bg-slate-900/80 px-3 py-2"
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span
+                            className="h-3.5 w-3.5 rounded-sm shrink-0"
+                            style={{ backgroundColor: pal.helmet }}
+                          />
+                          <span className="text-sm font-semibold text-slate-100 truncate">
+                            {p.name}
+                          </span>
+                        </div>
+                        <span className="text-[11px] font-mono-tabular text-slate-400">
+                          {p.isHost ? 'Host' : p.id === localPlayerId ? 'Anda' : 'Siap'}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-800">
+                <button
+                  type="button"
+                  onClick={onLeaveWaitingRoom}
+                  className="rounded-lg border border-slate-700 bg-slate-900 px-4 py-2 text-sm font-medium text-slate-300 hover:bg-slate-800 transition-colors"
+                >
+                  Keluar
+                </button>
+
+                {isHost ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playClick(740);
+                      onStartMultiplayerRound();
+                    }}
+                    className="inline-flex items-center gap-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 px-5 py-2.5 text-sm font-bold text-slate-950 transition-colors"
+                  >
+                    <Play className="h-4 w-4" />
+                    <span>MULAI MISI SEKARANG</span>
+                  </button>
+                ) : (
+                  <div className="text-xs text-cyan-300">
+                    Menunggu Host menekan MULAI MISI SEKARANG...
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};

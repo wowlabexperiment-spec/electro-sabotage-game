@@ -1,0 +1,6 @@
+{
+  "name": "Electro-Sabotage: Crisis in the Reactor",
+  "description": "Game edukasi multiplayer 2D top-down berbasis HTML5 Canvas untuk siswa SMK Teknik Elektronika — kalibrasi resistor, gerbang logika, polaritas dioda/elco, dan pengukuran multimeter.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

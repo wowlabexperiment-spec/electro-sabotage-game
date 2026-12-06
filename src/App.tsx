@@ -1,0 +1,676 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Lock } from 'lucide-react';
+import { BgmMode, soundEngine } from './audio/soundEngine';
+import { EmergencyMeetingModal } from './components/EmergencyMeetingModal';
+import { GameHud } from './components/GameHud';
+import { LobbyOverlay, RolePreference } from './components/LobbyOverlay';
+import { MissionReportModal } from './components/MissionReportModal';
+import { ModulePuzzleModal } from './components/ModulePuzzleModal';
+import { TouchControls } from './components/TouchControls';
+import { gameAssets } from './game/assets';
+import { GameEngine } from './game/engine';
+import { generateQuestionForStation } from './game/questions';
+import { LabCanvasRenderer } from './game/renderer';
+import {
+  ModuleQuestion,
+  Role,
+  RoomSnapshot,
+  StationId,
+  StationState,
+} from './game/types';
+import {
+  PLAYER_SPEED,
+  STATION_AREA_RADIUS,
+  VIEWPORT_HEIGHT,
+  VIEWPORT_WIDTH,
+  createInitialStations,
+  findNearestInteractable,
+  findNearestKidnapTarget,
+  resolveMovementCollision,
+} from './game/world';
+
+interface ActivePuzzle {
+  station: StationState;
+  question: ModuleQuestion;
+}
+
+export default function App() {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const rendererRef = useRef<LabCanvasRenderer>(new LabCanvasRenderer());
+  const engineRef = useRef<GameEngine | null>(null);
+
+  const [snapshot, setSnapshot] = useState<RoomSnapshot | null>(null);
+  const [connStatus, setConnStatus] = useState<string | null>(null);
+  const [connError, setConnError] = useState(false);
+  const [muted, setMuted] = useState(false);
+  const [paused, setPaused] = useState(false);
+  const [rolePreference, setRolePreference] = useState<RolePreference>('RANDOM');
+  const [activePuzzle, setActivePuzzle] = useState<ActivePuzzle | null>(null);
+
+  // Proximity UI state synced lightly for touch button labels
+  const [proximityHud, setProximityHud] = useState<{
+    actionLabel: string | null;
+    actionEnabled: boolean;
+    canSabotageNearest: boolean;
+    canKidnapNearest: boolean;
+  }>({ actionLabel: null, actionEnabled: false, canSabotageNearest: false, canKidnapNearest: false });
+
+  // Input Refs (never trigger React re-renders during 60fps loop)
+  const heldKeysRef = useRef<Set<string>>(new Set());
+  const joystickVecRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const activePuzzleRef = useRef<ActivePuzzle | null>(null);
+  const pausedRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    activePuzzleRef.current = activePuzzle;
+  }, [activePuzzle]);
+
+  useEffect(() => {
+    pausedRef.current = paused;
+  }, [paused]);
+
+  // Load external GitHub assets with chroma-key processing on mount
+  useEffect(() => {
+    gameAssets.loadAll();
+  }, []);
+
+  // Sync procedural lab BGM with game phase & unlock Web Audio on first user interaction
+  const damagedCount = snapshot
+    ? (Object.values(snapshot.stations) as StationState[]).filter((s) => s.damaged).length
+    : 0;
+  const phase = snapshot?.phase;
+
+  useEffect(() => {
+    let mode: BgmMode = 'LOBBY';
+    if (phase === 'PLAYING') {
+      mode = damagedCount > 0 ? 'ALERT' : 'PLAYING';
+    } else if (phase === 'EMERGENCY_MEETING') {
+      mode = 'ALERT';
+    }
+    soundEngine.setBgmMode(mode);
+  }, [phase, damagedCount]);
+
+  useEffect(() => {
+    const unlockAudio = () => {
+      soundEngine.unlock();
+    };
+    window.addEventListener('pointerdown', unlockAudio, { passive: true });
+    window.addEventListener('keydown', unlockAudio, { passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', unlockAudio);
+      window.removeEventListener('keydown', unlockAudio);
+      soundEngine.setBgmMode('OFF');
+    };
+  }, []);
+
+  // Initialize GameEngine once
+  if (!engineRef.current) {
+    engineRef.current = new GameEngine({
+      onSnapshotChange: (snap) => {
+        setSnapshot(snap);
+        const lp = snap.players[engineRef.current?.localPlayerId || ''];
+        if (snap.phase !== 'PLAYING' || !lp || lp.ejected || lp.kidnapped) {
+          setActivePuzzle(null);
+        }
+      },
+      onConnectionStatus: (msg, isError = false) => {
+        setConnStatus(msg);
+        setConnError(isError);
+      },
+      onSoundEvent: (ev) => {
+        const renderer = rendererRef.current;
+        if (ev === 'SPARK') {
+          soundEngine.playSpark();
+          renderer.triggerShake(7);
+        } else if (ev === 'REPAIR') {
+          soundEngine.playRepairSuccess();
+        } else if (ev === 'SABOTAGE') {
+          soundEngine.playSabotageAlarm();
+          renderer.triggerShake(5);
+        } else if (ev === 'BLACKOUT') {
+          soundEngine.playBlackout();
+          renderer.triggerShake(6);
+        } else if (ev === 'KIDNAP') {
+          soundEngine.playKidnap();
+          renderer.triggerShake(6);
+        } else if (ev === 'EMERGENCY') {
+          soundEngine.playEmergencyKlaxon();
+        }
+      },
+    });
+  }
+
+  // Trigger interaction [E] or click near station/emergency
+  const handlePrimaryInteract = useCallback(() => {
+    const engine = engineRef.current;
+    const snap = engine?.snapshot;
+    if (!engine || !snap || snap.phase !== 'PLAYING') return;
+    if (activePuzzleRef.current || pausedRef.current) return;
+
+    const lp = snap.players[engine.localPlayerId];
+    if (!lp || lp.ejected || lp.kidnapped) return;
+
+    const near = findNearestInteractable(lp.x, lp.y, snap.stations);
+    if (!near) return;
+
+    if (near.kind === 'EMERGENCY') {
+      if (snap.emergencyCooldown <= 0) {
+        soundEngine.playClick(700);
+        engine.callEmergencyMeeting();
+      }
+      return;
+    }
+
+    if (near.kind === 'STATION' && near.station.damaged) {
+      soundEngine.playClick(640);
+      engine.setLocalRepairing(near.station.id);
+      setActivePuzzle({
+        station: { ...near.station },
+        question: generateQuestionForStation(near.station.id),
+      });
+    }
+  }, []);
+
+  // Trigger Sabotage [Q]
+  const handleSabotageNearest = useCallback(() => {
+    const engine = engineRef.current;
+    const snap = engine?.snapshot;
+    if (!engine || !snap || snap.phase !== 'PLAYING') return;
+    if (activePuzzleRef.current || pausedRef.current) return;
+    if (snap.sabotageCooldown > 0) return;
+
+    const lp = snap.players[engine.localPlayerId];
+    if (!lp || lp.ejected || lp.kidnapped || lp.role !== 'SABOTEUR') return;
+
+    const near = findNearestInteractable(lp.x, lp.y, snap.stations);
+    if (near && near.kind === 'STATION' && !near.station.damaged) {
+      engine.triggerSabotage(near.station.id);
+      rendererRef.current.spawnBurst(near.station.x, near.station.y, '#ef4444', 22);
+    }
+  }, []);
+
+  // Trigger Kidnap [F] (Saboteur only while sabotage is active)
+  const handleKidnapNearest = useCallback(() => {
+    const engine = engineRef.current;
+    const snap = engine?.snapshot;
+    if (!engine || !snap || snap.phase !== 'PLAYING') return;
+    if (activePuzzleRef.current || pausedRef.current) return;
+    if (snap.kidnapCooldown > 0) return;
+
+    const lp = snap.players[engine.localPlayerId];
+    if (!lp || lp.ejected || lp.kidnapped || lp.role !== 'SABOTEUR') return;
+
+    const damagedCount = (Object.values(snap.stations) as StationState[]).filter(
+      (s) => s.damaged
+    ).length;
+    if (damagedCount === 0) return;
+
+    const victim = findNearestKidnapTarget(lp.x, lp.y, snap.players, lp.id);
+    if (victim) {
+      engine.triggerKidnap(victim.player.id);
+      rendererRef.current.spawnBurst(victim.player.x, victim.player.y, '#c084fc', 24);
+    }
+  }, []);
+
+  // Keyboard Listeners + Blur Reset
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) {
+        return;
+      }
+
+      const key = e.key.toLowerCase();
+      if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(key)) {
+        e.preventDefault();
+      }
+
+      if (key === 'escape') {
+        if (activePuzzleRef.current) {
+          engineRef.current?.setLocalRepairing(null);
+          setActivePuzzle(null);
+        } else if (engineRef.current?.snapshot?.phase === 'PLAYING') {
+          setPaused((prev) => !prev);
+        }
+        return;
+      }
+
+      if (key === 'e' || key === ' ') {
+        if (!e.repeat) {
+          handlePrimaryInteract();
+        }
+        return;
+      }
+
+      if (key === 'q') {
+        if (!e.repeat) {
+          handleSabotageNearest();
+        }
+        return;
+      }
+
+      if (key === 'f') {
+        if (!e.repeat) {
+          handleKidnapNearest();
+        }
+        return;
+      }
+
+      heldKeysRef.current.add(key);
+    };
+
+    const onKeyUp = (e: KeyboardEvent) => {
+      heldKeysRef.current.delete(e.key.toLowerCase());
+    };
+
+    const onBlur = () => {
+      heldKeysRef.current.clear();
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onBlur);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onBlur);
+    };
+  }, [handlePrimaryInteract, handleSabotageNearest, handleKidnapNearest]);
+
+  // Isolated 60fps requestAnimationFrame Game Loop
+  useEffect(() => {
+    let rafId = 0;
+    let lastTime = performance.now();
+    let syncAccumulator = 0;
+    let hudAccumulator = 0;
+    const idleStations = createInitialStations();
+
+    const loop = (now: number) => {
+      const rawDt = (now - lastTime) / 1000;
+      lastTime = now;
+      const dt = Math.min(Math.max(rawDt, 0.001), 0.05);
+      const timeSec = now / 1000;
+
+      const engine = engineRef.current;
+      const snap = engine?.snapshot;
+      const renderer = rendererRef.current;
+
+      if (engine && snap && snap.phase === 'PLAYING') {
+        // 1. Local Player Movement
+        const lp = snap.players[engine.localPlayerId];
+        if (lp && !lp.ejected && !lp.kidnapped && !activePuzzleRef.current && !pausedRef.current) {
+          const keys = heldKeysRef.current;
+          let ix = joystickVecRef.current.x;
+          let iy = joystickVecRef.current.y;
+
+          if (keys.has('w') || keys.has('arrowup')) iy -= 1;
+          if (keys.has('s') || keys.has('arrowdown')) iy += 1;
+          if (keys.has('a') || keys.has('arrowleft')) ix -= 1;
+          if (keys.has('d') || keys.has('arrowright')) ix += 1;
+
+          const mag = Math.hypot(ix, iy);
+          if (mag > 0.05) {
+            const normX = mag > 1 ? ix / mag : ix;
+            const normY = mag > 1 ? iy / mag : iy;
+            const vx = normX * PLAYER_SPEED;
+            const vy = normY * PLAYER_SPEED;
+            const nextPos = resolveMovementCollision(
+              lp.x,
+              lp.y,
+              lp.x + vx * dt,
+              lp.y + vy * dt
+            );
+            const facing = Math.atan2(vy, vx);
+            const flipX = Math.abs(vx) > 6 ? vx < 0 : lp.flipX;
+            const walkPhase = lp.walkPhase + dt;
+            const walkFrame: 1 | 2 = Math.floor(walkPhase * 8) % 2 === 0 ? 1 : 2;
+            engine.updateLocalMotion(
+              nextPos.x,
+              nextPos.y,
+              vx,
+              vy,
+              facing,
+              walkFrame,
+              flipX,
+              walkPhase
+            );
+            soundEngine.playFootstep();
+          } else if (lp.vx !== 0 || lp.vy !== 0 || lp.frame !== 0) {
+            engine.updateLocalMotion(
+              lp.x,
+              lp.y,
+              0,
+              0,
+              lp.facing,
+              lp.isRepairing ? 3 : 0,
+              lp.flipX,
+              lp.walkPhase
+            );
+          }
+        }
+
+        // 2. Smooth Lerp for remote players
+        engine.interpolateRemotePlayers(dt);
+
+        // 3. Host-Authoritative Simulation & Bots
+        if (engine.isHost) {
+          engine.stepHostSimulation(dt);
+          syncAccumulator += dt;
+          if (syncAccumulator >= 0.05) {
+            syncAccumulator = 0;
+            engine.broadcastTick();
+          }
+        }
+
+        // 4. Proximity HUD update (~12Hz)
+        hudAccumulator += dt;
+        if (hudAccumulator >= 0.08 && lp) {
+          hudAccumulator = 0;
+          const near = findNearestInteractable(lp.x, lp.y, snap.stations);
+          let actionLabel: string | null = null;
+          let actionEnabled = false;
+          let canSabotageNearest = false;
+          let canKidnapNearest = false;
+
+          if (!lp.ejected && !lp.kidnapped) {
+            if (near) {
+              if (near.kind === 'EMERGENCY') {
+                actionLabel =
+                  snap.emergencyCooldown > 0
+                    ? `Darurat (${Math.ceil(snap.emergencyCooldown)}d)`
+                    : 'Rapat Darurat [E]';
+                actionEnabled = snap.emergencyCooldown <= 0;
+              } else if (near.kind === 'STATION') {
+                if (near.station.damaged) {
+                  actionLabel = `Perbaiki ${near.station.id} [E]`;
+                  actionEnabled = true;
+                } else if (lp.role === 'SABOTEUR') {
+                  canSabotageNearest = true;
+                }
+              }
+            }
+            if (lp.role === 'SABOTEUR') {
+              const damagedCount = (Object.values(snap.stations) as StationState[]).filter(
+                (s) => s.damaged
+              ).length;
+              if (damagedCount > 0 && findNearestKidnapTarget(lp.x, lp.y, snap.players, lp.id)) {
+                canKidnapNearest = true;
+              }
+            }
+          }
+
+          setProximityHud((prev) =>
+            prev.actionLabel === actionLabel &&
+            prev.actionEnabled === actionEnabled &&
+            prev.canSabotageNearest === canSabotageNearest &&
+            prev.canKidnapNearest === canKidnapNearest
+              ? prev
+              : { actionLabel, actionEnabled, canSabotageNearest, canKidnapNearest }
+          );
+        }
+
+        // 5. Local short-circuit crackle SFX if local player is inside a damaged module area
+        if (lp && !lp.ejected && !activePuzzleRef.current && !pausedRef.current) {
+          const nearShort = (Object.values(snap.stations) as StationState[]).some(
+            (st) => st.damaged && Math.hypot(lp.x - st.x, lp.y - st.y) <= STATION_AREA_RADIUS
+          );
+          if (nearShort) {
+            soundEngine.playShortCircuitCrackle();
+          }
+        }
+
+        renderer.updateEffects(dt, snap.stations, snap.players);
+      } else if (engine && snap && snap.phase === 'EMERGENCY_MEETING') {
+        if (engine.isHost) {
+          engine.stepHostSimulation(dt);
+          syncAccumulator += dt;
+          if (syncAccumulator >= 0.25) {
+            syncAccumulator = 0;
+            engine.broadcastTick();
+          }
+        }
+        renderer.updateEffects(dt, snap.stations, snap.players);
+      } else {
+        renderer.updateEffects(dt, idleStations);
+      }
+
+      // Update Smooth Camera Follow (or Lobby Pan)
+      const camTarget =
+        snap && snap.phase === 'PLAYING' && engine?.localPlayerId && snap.players[engine.localPlayerId]
+          ? snap.players[engine.localPlayerId]
+          : null;
+      renderer.updateCamera(dt, camTarget ? camTarget.x : null, camTarget ? camTarget.y : null, timeSec);
+
+      // Render Canvas
+      const canvas = canvasRef.current;
+      if (canvas) {
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          if (snap && snap.phase !== 'LOBBY') {
+            const isPlaying = snap.phase === 'PLAYING';
+            const showTouch =
+              isPlaying &&
+              !activePuzzleRef.current &&
+              !pausedRef.current &&
+              !camTarget?.ejected &&
+              !camTarget?.kidnapped;
+            renderer.render(
+              ctx,
+              timeSec,
+              snap.players,
+              snap.stations,
+              engine?.localPlayerId || null,
+              snap.isBlackout,
+              isPlaying && !activePuzzleRef.current,
+              isPlaying,
+              showTouch
+            );
+          } else {
+            renderer.render(ctx, timeSec, {}, idleStations, null, false, false, false, false);
+          }
+        }
+      }
+
+      rafId = requestAnimationFrame(loop);
+    };
+
+    rafId = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(rafId);
+  }, []);
+
+  // Canvas Click -> Triggers interaction when clicking near prompt/station
+  const handleCanvasClick = () => {
+    if (snapshot?.phase === 'PLAYING' && !activePuzzle && !paused) {
+      handlePrimaryInteract();
+    }
+  };
+
+  const handleToggleMute = () => {
+    const next = !muted;
+    setMuted(next);
+    soundEngine.setMuted(next);
+  };
+
+  const handleBackToLobby = () => {
+    setPaused(false);
+    setActivePuzzle(null);
+    setConnStatus(null);
+    setConnError(false);
+    engineRef.current?.destroy();
+    setSnapshot(null);
+  };
+
+  const localPlayer = snapshot ? snapshot.players[engineRef.current?.localPlayerId || ''] : null;
+
+  return (
+    <div className="relative flex h-dvh w-screen items-center justify-center bg-[#060a14] overflow-hidden select-none">
+      {/* Isolated Responsive 16:9 HTML5 Canvas Playfield fitted strictly within viewport */}
+      <div className="relative flex items-center justify-center w-full h-full p-0 sm:p-2">
+        <canvas
+          ref={canvasRef}
+          width={VIEWPORT_WIDTH}
+          height={VIEWPORT_HEIGHT}
+          onClick={handleCanvasClick}
+          style={{ width: 'min(100%, calc((100dvh - 1rem) * 16 / 9))' }}
+          className="aspect-video h-auto max-h-full rounded-none sm:rounded-xl border-0 sm:border border-slate-800 bg-[#0f172a] shadow-2xl cursor-crosshair"
+        />
+      </div>
+
+      {/* Lobby / Waiting Room */}
+      {(!snapshot || snapshot.phase === 'LOBBY' || snapshot.phase === 'WAITING_ROOM') && (
+        <LobbyOverlay
+          snapshot={snapshot}
+          localPlayerId={engineRef.current?.localPlayerId || ''}
+          isHost={Boolean(engineRef.current?.isHost)}
+          connectionStatus={connStatus}
+          connectionError={connError}
+          rolePreference={rolePreference}
+          onChangeRolePreference={setRolePreference}
+          onCreateHost={(name, colorId, visorOn) => {
+            setConnError(false);
+            engineRef.current?.createMultiplayerRoom(name, colorId, visorOn);
+          }}
+          onJoinRoom={(code, name, colorId, visorOn) => {
+            setConnError(false);
+            engineRef.current?.joinMultiplayerRoom(code, name, colorId, visorOn);
+          }}
+          onStartSolo={(name, colorId, visorOn, pref) => {
+            setConnError(false);
+            engineRef.current?.startSoloMode(name, colorId, visorOn, pref);
+          }}
+          onStartMultiplayerRound={() => engineRef.current?.startRound(rolePreference)}
+          onLeaveWaitingRoom={handleBackToLobby}
+        />
+      )}
+
+      {/* Active Playing HUD + Touch Controls */}
+      {snapshot && snapshot.phase === 'PLAYING' && localPlayer && (
+        <>
+          <GameHud
+            snapshot={snapshot}
+            localPlayer={localPlayer}
+            muted={muted}
+            onToggleMute={handleToggleMute}
+            onOpenPause={() => setPaused(true)}
+          />
+
+          {!activePuzzle && !paused && !localPlayer.ejected && !localPlayer.kidnapped && (
+            <TouchControls
+              onVectorChange={(vx, vy) => {
+                joystickVecRef.current = { x: vx, y: vy };
+              }}
+              onAction={handlePrimaryInteract}
+              onSabotageStation={handleSabotageNearest}
+              onKidnap={handleKidnapNearest}
+              actionLabel={proximityHud.actionLabel}
+              actionEnabled={proximityHud.actionEnabled}
+              role={localPlayer.role}
+              sabotageCooldown={snapshot.sabotageCooldown}
+              kidnapCooldown={snapshot.kidnapCooldown}
+              canSabotageNearest={proximityHud.canSabotageNearest}
+              canKidnapNearest={proximityHud.canKidnapNearest}
+            />
+          )}
+
+          {localPlayer.kidnapped && !localPlayer.ejected && (
+            <div className="pointer-events-none fixed inset-x-0 bottom-5 z-20 flex justify-center px-4">
+              <div className="flex items-center gap-2.5 rounded-xl border border-fuchsia-500/70 bg-purple-950/90 px-4 py-2.5 text-xs sm:text-sm font-semibold text-fuchsia-100 shadow-2xl">
+                <Lock className="h-4 w-4 text-fuchsia-400 shrink-0" />
+                <span>
+                  Anda sedang diculik Saboteur! Tunggu rekan Teknisi memperbaiki seluruh modul sabotase untuk bebas.
+                </span>
+              </div>
+            </div>
+          )}
+        </>
+      )}
+
+      {/* Interactive Module Repair Puzzle Modal */}
+      {activePuzzle && snapshot?.phase === 'PLAYING' && (
+        <ModulePuzzleModal
+          station={activePuzzle.station}
+          question={activePuzzle.question}
+          onSubmit={(success) => {
+            const sid = activePuzzle.station.id;
+            if (success) {
+              rendererRef.current.spawnBurst(
+                activePuzzle.station.x,
+                activePuzzle.station.y,
+                '#10b981',
+                28
+              );
+            } else {
+              rendererRef.current.spawnBurst(
+                activePuzzle.station.x,
+                activePuzzle.station.y,
+                '#ef4444',
+                28
+              );
+              rendererRef.current.triggerShake(9);
+            }
+            engineRef.current?.submitRepairResult(sid, success);
+            setActivePuzzle(null);
+          }}
+          onClose={() => {
+            engineRef.current?.setLocalRepairing(null);
+            setActivePuzzle(null);
+          }}
+        />
+      )}
+
+      {/* Emergency Shutdown Chat & Voting Modal */}
+      {snapshot && snapshot.phase === 'EMERGENCY_MEETING' && snapshot.meeting && (
+        <EmergencyMeetingModal
+          meeting={snapshot.meeting}
+          players={snapshot.players}
+          localPlayerId={engineRef.current?.localPlayerId || ''}
+          onVote={(targetId) => engineRef.current?.submitVote(targetId)}
+          onSendChat={(text) => engineRef.current?.sendMeetingChat(text)}
+        />
+      )}
+
+      {/* Pause Modal */}
+      {paused && snapshot?.phase === 'PLAYING' && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4">
+          <div className="w-full max-w-sm rounded-xl border border-slate-700 bg-[#0d1526] p-6 shadow-2xl space-y-4">
+            <h2 className="font-display text-xl font-bold text-slate-100">Misi Dijeda</h2>
+            <p className="text-xs text-slate-400 leading-relaxed">
+              Gunakan WASD atau Tombol Panah untuk bergerak. Tekan [E] di depan modul yang berkedip merah untuk memperbaikinya.
+            </p>
+            <div className="flex flex-col gap-2.5 pt-2">
+              <button
+                type="button"
+                onClick={() => setPaused(false)}
+                className="w-full rounded-lg bg-emerald-500 hover:bg-emerald-400 py-2.5 text-sm font-semibold text-slate-950 transition-colors"
+              >
+                Lanjutkan Misi
+              </button>
+              <button
+                type="button"
+                onClick={handleBackToLobby}
+                className="w-full rounded-lg border border-slate-700 bg-slate-900 hover:bg-slate-800 py-2.5 text-sm font-medium text-slate-300 transition-colors"
+              >
+                Keluar ke Lobi
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Game Over / Mission Report & Teacher CSV Export */}
+      {snapshot && snapshot.phase === 'GAME_OVER' && (
+        <MissionReportModal
+          snapshot={snapshot}
+          isHost={Boolean(engineRef.current?.isHost)}
+          onPlayAgain={() => engineRef.current?.startRound(rolePreference)}
+          onBackToLobby={handleBackToLobby}
+        />
+      )}
+    </div>
+  );
+}
