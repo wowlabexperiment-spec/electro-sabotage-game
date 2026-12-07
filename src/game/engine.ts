@@ -420,16 +420,18 @@ export class GameEngine {
       p.repairingStationId = null;
       p.role = saboteurIds.has(id) ? 'SABOTEUR' : 'TECHNICIAN';
       p.stats = { repairs: 0, mistakes: 0, correctVotes: 0, sabotages: 0, score: 0 };
-      this.remoteTargets[id] = {
-        x: sp.x,
-        y: sp.y,
-        vx: 0,
-        vy: 0,
-        facing: 0,
-        frame: 0,
-        flipX: false,
-        walkPhase: 0,
-      };
+      if (!p.isBot && id !== this.localPlayerId) {
+        this.remoteTargets[id] = {
+          x: sp.x,
+          y: sp.y,
+          vx: 0,
+          vy: 0,
+          facing: 0,
+          frame: 0,
+          flipX: false,
+          walkPhase: 0,
+        };
+      }
     });
 
     this.snapshot.phase = 'PLAYING';
@@ -502,7 +504,7 @@ export class GameEngine {
     for (const [id, target] of Object.entries(this.remoteTargets)) {
       if (id === this.localPlayerId) continue;
       const p = this.snapshot.players[id];
-      if (!p) continue;
+      if (!p || (this.isHost && p.isBot)) continue;
       p.x += (target.x - p.x) * alpha;
       p.y += (target.y - p.y) * alpha;
       p.vx = target.vx;
@@ -628,7 +630,8 @@ export class GameEngine {
       const damagedCount = (Object.values(snap.stations) as StationState[]).filter((s) => s.damaged).length;
       snap.isBlackout = damagedCount > 0;
       if (damagedCount > 0) {
-        const drainRate = damagedCount * 0.38; // % per sec
+        const perStationDrain = snap.mode === 'SOLO' ? 0.11 : 0.2;
+        const drainRate = damagedCount * perStationDrain; // % per sec
         snap.stability = Math.max(0, snap.stability - drainRate * dt);
       } else {
         Object.values(snap.players).forEach((pl) => {
@@ -1095,16 +1098,18 @@ export class GameEngine {
         p.vx = 0;
         p.vy = 0;
         p.frame = 0;
-        this.remoteTargets[p.id] = {
-          x: sp.x,
-          y: sp.y,
-          vx: 0,
-          vy: 0,
-          facing: p.facing,
-          frame: 0,
-          flipX: p.flipX,
-          walkPhase: p.walkPhase,
-        };
+        if (!p.isBot && p.id !== this.localPlayerId) {
+          this.remoteTargets[p.id] = {
+            x: sp.x,
+            y: sp.y,
+            vx: 0,
+            vy: 0,
+            facing: p.facing,
+            frame: 0,
+            flipX: p.flipX,
+            walkPhase: p.walkPhase,
+          };
+        }
       });
     }
 

@@ -35,15 +35,38 @@ class SoundEngine {
     return this.ctx;
   }
 
-  public unlock(): void {
+  public unlockAudio(): void {
     const ctx = this.ensureCtx(true);
-    if (ctx && ctx.state === 'suspended') {
+    if (!ctx) return;
+    if (ctx.state === 'suspended') {
       ctx.resume().catch(() => {});
     }
+    try {
+      // Play a silent 0.01s buffer to fully unlock Web Audio on iOS Safari & Chrome Android
+      const length = Math.max(1, Math.floor(ctx.sampleRate * 0.01));
+      const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
+      const source = ctx.createBufferSource();
+      source.buffer = buffer;
+      source.connect(ctx.destination);
+      source.start(0);
+    } catch {
+      // ignore if context isn't ready
+    }
+    if (this.bgmGain) {
+      const target = this.muted ? 0 : this.getBgmVolume(this.bgmMode);
+      this.bgmGain.gain.setTargetAtTime(target, ctx.currentTime, 0.05);
+    }
+  }
+
+  public unlock(): void {
+    this.unlockAudio();
   }
 
   public setMuted(muted: boolean): void {
     this.muted = muted;
+    if (!muted) {
+      this.unlockAudio();
+    }
     if (this.ctx && this.bgmGain) {
       const t = this.ctx.currentTime;
       const target = muted ? 0 : this.getBgmVolume(this.bgmMode);
@@ -427,3 +450,11 @@ class SoundEngine {
 }
 
 export const soundEngine = new SoundEngine();
+
+export function unlockAudio(): void {
+  soundEngine.unlockAudio();
+}
+
+if (typeof window !== 'undefined') {
+  (window as unknown as { unlockAudio?: () => void }).unlockAudio = unlockAudio;
+}

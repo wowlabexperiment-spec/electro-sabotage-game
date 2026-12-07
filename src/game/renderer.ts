@@ -49,12 +49,24 @@ export class LabCanvasRenderer {
   private shakeIntensity = 0;
   private viewportW = VIEWPORT_WIDTH;
   private viewportH = VIEWPORT_HEIGHT;
+  private cssViewportW = VIEWPORT_WIDTH;
+  private cameraZoom = 1;
+  private isMobileViewport = false;
   public cameraX = (WORLD_WIDTH - VIEWPORT_WIDTH) / 2;
   public cameraY = (WORLD_HEIGHT - VIEWPORT_HEIGHT) / 2;
 
-  public setViewportSize(w: number, h: number): void {
+  public setViewportSize(w: number, h: number, cssW?: number): void {
     this.viewportW = Math.max(320, Math.round(w));
     this.viewportH = Math.max(320, Math.round(h));
+    this.cssViewportW = Math.max(320, Math.round(cssW ?? w));
+  }
+
+  public setCameraZoom(zoom: number): void {
+    this.cameraZoom = Math.max(0.5, Math.min(1.5, zoom));
+  }
+
+  public setMobileViewport(isMobile: boolean): void {
+    this.isMobileViewport = isMobile;
   }
 
   public triggerShake(amount: number): void {
@@ -88,21 +100,23 @@ export class LabCanvasRenderer {
     targetY: number | null,
     timeSec: number
   ): void {
+    const effW = this.viewportW / this.cameraZoom;
+    const effH = this.viewportH / this.cameraZoom;
     let desiredX: number;
     let desiredY: number;
 
     if (targetX !== null && targetY !== null) {
-      desiredX = targetX - this.viewportW / 2;
-      desiredY = targetY - this.viewportH / 2;
+      desiredX = targetX - effW / 2;
+      desiredY = targetY - effH / 2;
     } else {
-      const centerX = (WORLD_WIDTH - this.viewportW) / 2;
-      const centerY = (WORLD_HEIGHT - this.viewportH) / 2;
+      const centerX = (WORLD_WIDTH - effW) / 2;
+      const centerY = (WORLD_HEIGHT - effH) / 2;
       desiredX = centerX + Math.sin(timeSec * 0.16) * 420;
       desiredY = centerY + Math.cos(timeSec * 0.13) * 260;
     }
 
-    const maxCamX = Math.max(0, WORLD_WIDTH - this.viewportW);
-    const maxCamY = Math.max(0, WORLD_HEIGHT - this.viewportH);
+    const maxCamX = Math.max(0, WORLD_WIDTH - effW);
+    const maxCamY = Math.max(0, WORLD_HEIGHT - effH);
     desiredX = Math.max(0, Math.min(maxCamX, desiredX));
     desiredY = Math.max(0, Math.min(maxCamY, desiredY));
 
@@ -179,6 +193,7 @@ export class LabCanvasRenderer {
     const shakeY = this.shakeIntensity > 0.2 ? (Math.random() - 0.5) * this.shakeIntensity : 0;
 
     ctx.save();
+    ctx.scale(this.cameraZoom, this.cameraZoom);
     ctx.translate(-Math.round(this.cameraX) + shakeX, -Math.round(this.cameraY) + shakeY);
 
     // 1. 3000x2000 World Map (map.jpg or procedural fallback)
@@ -637,12 +652,14 @@ export class LabCanvasRenderer {
     localPlayer: PlayerState,
     timeSec: number
   ): void {
-    const screenX = localPlayer.x - this.cameraX;
-    const screenY = localPlayer.y - this.cameraY;
+    const screenX = (localPlayer.x - this.cameraX) * this.cameraZoom;
+    const screenY = (localPlayer.y - this.cameraY) * this.cameraZoom;
+    const innerR = 85 * this.cameraZoom;
+    const outerR = 275 * this.cameraZoom;
     const flicker = 0.94 + 0.06 * Math.sin(timeSec * 12);
 
     ctx.save();
-    const grad = ctx.createRadialGradient(screenX, screenY, 85, screenX, screenY, 275);
+    const grad = ctx.createRadialGradient(screenX, screenY, innerR, screenX, screenY, outerR);
     grad.addColorStop(0, 'rgba(2, 6, 23, 0.05)');
     grad.addColorStop(0.55, `rgba(2, 6, 23, ${(0.84 * flicker).toFixed(2)})`);
     grad.addColorStop(1, `rgba(2, 6, 23, ${(0.96 * flicker).toFixed(2)})`);
@@ -726,20 +743,27 @@ export class LabCanvasRenderer {
     localPlayerId: string | null,
     shiftUp: boolean
   ): void {
-    const compact = this.viewportW < 760;
-    const mapW = compact ? 156 : 204;
-    const mapH = compact ? 104 : 136;
-    const x0 = compact ? 12 : 16;
-    const y0 = shiftUp ? this.viewportH - mapH - (compact ? 116 : 134) : this.viewportH - mapH - 16;
+    const mobile = this.isMobileViewport;
+    const uiScale = this.viewportW / Math.max(320, this.cssViewportW);
+    const mapW = mobile ? Math.round(90 * uiScale) : 204;
+    const mapH = mobile ? Math.round(60 * uiScale) : 136;
+    const x0 = mobile ? Math.round(8 * uiScale) : 16;
+    const y0 = mobile
+      ? Math.round(44 * uiScale)
+      : shiftUp
+      ? this.viewportH - mapH - 134
+      : this.viewportH - mapH - 16;
     const sx = mapW / WORLD_WIDTH;
     const sy = mapH / WORLD_HEIGHT;
+    const effW = this.viewportW / this.cameraZoom;
+    const effH = this.viewportH / this.cameraZoom;
 
     ctx.save();
-    ctx.fillStyle = 'rgba(8, 13, 26, 0.9)';
+    ctx.fillStyle = 'rgba(8, 13, 26, 0.88)';
     ctx.strokeStyle = 'rgba(71, 85, 105, 0.85)';
-    ctx.lineWidth = 1.5;
+    ctx.lineWidth = mobile ? Math.max(1, uiScale * 1.2) : 1.5;
     ctx.beginPath();
-    ctx.roundRect(x0, y0, mapW, mapH, 8);
+    ctx.roundRect(x0, y0, mapW, mapH, mobile ? Math.round(6 * uiScale) : 8);
     ctx.fill();
     ctx.stroke();
 
@@ -752,30 +776,36 @@ export class LabCanvasRenderer {
     }
 
     // Camera viewport frame
-    ctx.strokeStyle = 'rgba(56, 189, 248, 0.5)';
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.55)';
     ctx.lineWidth = 1;
     ctx.strokeRect(
       x0 + this.cameraX * sx,
       y0 + this.cameraY * sy,
-      this.viewportW * sx,
-      this.viewportH * sy
+      effW * sx,
+      effH * sy
     );
 
     // Central Emergency Console marker
+    const consoleDot = mobile ? Math.max(3, 3.2 * uiScale) : 6;
     ctx.fillStyle = '#ef4444';
     ctx.fillRect(
-      x0 + EMERGENCY_CONSOLE.x * sx - 3,
-      y0 + EMERGENCY_CONSOLE.y * sy - 3,
-      6,
-      6
+      x0 + EMERGENCY_CONSOLE.x * sx - consoleDot / 2,
+      y0 + EMERGENCY_CONSOLE.y * sy - consoleDot / 2,
+      consoleDot,
+      consoleDot
     );
 
     // 8 Module Station dots (solid red when damaged, without glow aura)
     (Object.values(stations) as StationState[]).forEach((st) => {
       const mx = x0 + st.x * sx;
       const my = y0 + st.y * sy;
+      const r = mobile
+        ? (st.damaged ? 2.5 : 2.1) * uiScale
+        : st.damaged
+        ? 3.8
+        : 3.2;
       ctx.beginPath();
-      ctx.arc(mx, my, st.damaged ? 3.8 : 3.2, 0, Math.PI * 2);
+      ctx.arc(mx, my, r, 0, Math.PI * 2);
       ctx.fillStyle = st.damaged ? '#ef4444' : '#10b981';
       ctx.fill();
     });
@@ -787,21 +817,28 @@ export class LabCanvasRenderer {
       const isLocal = p.id === localPlayerId;
       const px = x0 + p.x * sx;
       const py = y0 + p.y * sy;
+      const pr = mobile
+        ? (isLocal ? 3.0 : 2.2) * uiScale
+        : isLocal
+        ? 4.2
+        : 3.2;
 
       ctx.beginPath();
-      ctx.arc(px, py, isLocal ? 4.2 : 3.2, 0, Math.PI * 2);
+      ctx.arc(px, py, pr, 0, Math.PI * 2);
       ctx.fillStyle = p.kidnapped ? '#e879f9' : pal.helmet;
       ctx.fill();
       if (isLocal || p.kidnapped) {
         ctx.strokeStyle = p.kidnapped ? '#581c87' : '#ffffff';
-        ctx.lineWidth = 1.5;
+        ctx.lineWidth = mobile ? Math.max(1, uiScale) : 1.5;
         ctx.stroke();
       }
     });
 
-    ctx.fillStyle = '#cbd5e1';
-    ctx.font = 'bold 9px "JetBrains Mono", monospace';
-    ctx.fillText('MINI-MAP · 8 RUANG', x0 + 7, y0 + 12);
+    if (!mobile) {
+      ctx.fillStyle = '#cbd5e1';
+      ctx.font = 'bold 9px "JetBrains Mono", monospace';
+      ctx.fillText('MINI-MAP · 8 RUANG', x0 + 7, y0 + 12);
+    }
 
     ctx.restore();
   }

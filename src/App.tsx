@@ -5,7 +5,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Lock } from 'lucide-react';
-import { BgmMode, soundEngine } from './audio/soundEngine';
+import { BgmMode, soundEngine, unlockAudio } from './audio/soundEngine';
 import { EmergencyMeetingModal } from './components/EmergencyMeetingModal';
 import { GameHud } from './components/GameHud';
 import { LobbyOverlay, RolePreference } from './components/LobbyOverlay';
@@ -53,6 +53,11 @@ export default function App() {
   const [paused, setPaused] = useState(false);
   const [confirmExit, setConfirmExit] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [showTouchControls, setShowTouchControls] = useState<boolean>(() =>
+    typeof window !== 'undefined'
+      ? window.matchMedia('(pointer: coarse)').matches || window.innerWidth <= 768
+      : false
+  );
   const [canvasSize, setCanvasSize] = useState<{ width: number; height: number }>({
     width: VIEWPORT_WIDTH,
     height: VIEWPORT_HEIGHT,
@@ -73,6 +78,7 @@ export default function App() {
   const joystickVecRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const activePuzzleRef = useRef<ActivePuzzle | null>(null);
   const pausedRef = useRef<boolean>(false);
+  const showTouchControlsRef = useRef<boolean>(false);
 
   useEffect(() => {
     activePuzzleRef.current = activePuzzle;
@@ -82,11 +88,19 @@ export default function App() {
     pausedRef.current = paused || confirmExit;
   }, [paused, confirmExit]);
 
+  useEffect(() => {
+    showTouchControlsRef.current = showTouchControls;
+  }, [showTouchControls]);
+
   // Adaptive Full-Screen Canvas Viewport (1:1 square pixels, fills 100% of any device screen)
   useEffect(() => {
     const updateViewport = () => {
       const cw = window.innerWidth;
       const ch = window.innerHeight;
+      const isMobile = cw <= 768;
+      const isTouch = window.matchMedia('(pointer: coarse)').matches || isMobile;
+      setShowTouchControls(isTouch);
+
       const aspect = cw / Math.max(1, ch);
       let w: number;
       let h: number;
@@ -99,7 +113,9 @@ export default function App() {
       }
       w = Math.min(WORLD_WIDTH, w);
       h = Math.min(WORLD_HEIGHT, h);
-      rendererRef.current.setViewportSize(w, h);
+      rendererRef.current.setViewportSize(w, h, cw);
+      rendererRef.current.setCameraZoom(isMobile ? 0.75 : 1);
+      rendererRef.current.setMobileViewport(isMobile);
       setCanvasSize((prev) => (prev.width === w && prev.height === h ? prev : { width: w, height: h }));
     };
 
@@ -139,14 +155,18 @@ export default function App() {
   }, [phase, damagedCount]);
 
   useEffect(() => {
-    const unlockAudio = () => {
-      soundEngine.unlock();
+    const handleUnlock = () => {
+      unlockAudio();
     };
-    window.addEventListener('pointerdown', unlockAudio, { passive: true });
-    window.addEventListener('keydown', unlockAudio, { passive: true });
+    window.addEventListener('touchstart', handleUnlock, { passive: true });
+    window.addEventListener('pointerdown', handleUnlock, { passive: true });
+    window.addEventListener('click', handleUnlock, { passive: true });
+    window.addEventListener('keydown', handleUnlock, { passive: true });
     return () => {
-      window.removeEventListener('pointerdown', unlockAudio);
-      window.removeEventListener('keydown', unlockAudio);
+      window.removeEventListener('touchstart', handleUnlock);
+      window.removeEventListener('pointerdown', handleUnlock);
+      window.removeEventListener('click', handleUnlock);
+      window.removeEventListener('keydown', handleUnlock);
       soundEngine.setBgmMode('OFF');
     };
   }, []);
@@ -501,6 +521,7 @@ export default function App() {
           if (snap && snap.phase !== 'LOBBY') {
             const isPlaying = snap.phase === 'PLAYING';
             const showTouch =
+              showTouchControlsRef.current &&
               isPlaying &&
               !activePuzzleRef.current &&
               !pausedRef.current &&
@@ -538,6 +559,7 @@ export default function App() {
   };
 
   const handleToggleMute = () => {
+    unlockAudio();
     const next = !muted;
     setMuted(next);
     soundEngine.setMuted(next);
@@ -619,23 +641,28 @@ export default function App() {
             onRequestExit={() => setConfirmExit(true)}
           />
 
-          {!activePuzzle && !paused && !confirmExit && !localPlayer.ejected && !localPlayer.kidnapped && (
-            <TouchControls
-              onVectorChange={(vx, vy) => {
-                joystickVecRef.current = { x: vx, y: vy };
-              }}
-              onAction={handlePrimaryInteract}
-              onSabotageStation={handleSabotageNearest}
-              onKidnap={handleKidnapNearest}
-              actionLabel={proximityHud.actionLabel}
-              actionEnabled={proximityHud.actionEnabled}
-              role={localPlayer.role}
-              sabotageCooldown={snapshot.sabotageCooldown}
-              kidnapCooldown={snapshot.kidnapCooldown}
-              canSabotageNearest={proximityHud.canSabotageNearest}
-              canKidnapNearest={proximityHud.canKidnapNearest}
-            />
-          )}
+          {showTouchControls &&
+            !activePuzzle &&
+            !paused &&
+            !confirmExit &&
+            !localPlayer.ejected &&
+            !localPlayer.kidnapped && (
+              <TouchControls
+                onVectorChange={(vx, vy) => {
+                  joystickVecRef.current = { x: vx, y: vy };
+                }}
+                onAction={handlePrimaryInteract}
+                onSabotageStation={handleSabotageNearest}
+                onKidnap={handleKidnapNearest}
+                actionLabel={proximityHud.actionLabel}
+                actionEnabled={proximityHud.actionEnabled}
+                role={localPlayer.role}
+                sabotageCooldown={snapshot.sabotageCooldown}
+                kidnapCooldown={snapshot.kidnapCooldown}
+                canSabotageNearest={proximityHud.canSabotageNearest}
+                canKidnapNearest={proximityHud.canKidnapNearest}
+              />
+            )}
 
           {localPlayer.kidnapped && !localPlayer.ejected && (
             <div className="pointer-events-none fixed inset-x-0 bottom-5 z-20 flex justify-center px-4">

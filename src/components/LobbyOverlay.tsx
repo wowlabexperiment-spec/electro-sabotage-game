@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Check, Copy, Play } from 'lucide-react';
-import { soundEngine } from '../audio/soundEngine';
+import { soundEngine, unlockAudio } from '../audio/soundEngine';
 import { LOBBY_ASSET_URL, gameAssets } from '../game/assets';
 import { Role, RoomSnapshot, UNIFORM_COLORS } from '../game/types';
 
@@ -292,6 +292,7 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
             <button
               type="button"
               onClick={() => {
+                unlockAudio();
                 const name = validateName();
                 if (!name) return;
                 soundEngine.playClick(700);
@@ -324,6 +325,7 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
               <button
                 type="button"
                 onClick={() => {
+                  unlockAudio();
                   const name = validateName();
                   if (!name) return;
                   if (roomCodeInput.trim().length < 4) {
@@ -342,6 +344,7 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
             <button
               type="button"
               onClick={() => {
+                unlockAudio();
                 const name = validateName();
                 if (!name) return;
                 soundEngine.playClick(740);
