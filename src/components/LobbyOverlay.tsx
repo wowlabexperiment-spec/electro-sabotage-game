@@ -1,8 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Check, Copy, Play } from 'lucide-react';
+import { BookOpen, Check, Copy, Play } from 'lucide-react';
 import { soundEngine, unlockAudio } from '../audio/soundEngine';
 import { LOBBY_ASSET_URL, gameAssets } from '../game/assets';
 import { Role, RoomSnapshot, UNIFORM_COLORS } from '../game/types';
+import { PropertiModal } from './PropertiModal';
 
 export type RolePreference = 'RANDOM' | Role;
 
@@ -40,6 +41,7 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
   const [roomCodeInput, setRoomCodeInput] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [showProperti, setShowProperti] = useState(false);
   const [lobbySrc, setLobbySrc] = useState<string>(LOBBY_ASSET_URL);
   const [assetsTick, setAssetsTick] = useState(0);
 
@@ -288,7 +290,7 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
             </span>
           </div>
 
-          <div className="flex-1 min-h-0 flex flex-col justify-between pt-[3.5%] gap-[0.6cqw]">
+          <div className="flex-1 min-h-0 flex flex-col justify-between pt-[2.8%] gap-[0.42cqw]">
             <button
               type="button"
               onClick={() => {
@@ -298,14 +300,14 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
                 soundEngine.playClick(700);
                 onCreateHost(name, colorId, false);
               }}
-              className="w-full flex-1 min-h-0 flex items-center justify-center rounded-[0.6cqw] border border-emerald-400/80 bg-emerald-600/85 hover:bg-emerald-500 px-[0.5cqw] font-display text-[clamp(6px,1.05cqw,15px)] font-bold text-white shadow-md transition-all active:scale-[0.98] leading-tight"
+              className="w-full flex-1 min-h-0 flex items-center justify-center rounded-[0.55cqw] border border-emerald-400/80 bg-emerald-600/85 hover:bg-emerald-500 px-[0.5cqw] font-display text-[clamp(5.5px,1cqw,14px)] font-bold text-white shadow-md transition-all active:scale-[0.98] leading-tight"
             >
               BUAT ROOM (HOST)
             </button>
 
-            <div className="rounded-[0.6cqw] border border-slate-700/80 bg-slate-900/70 p-[0.6cqw] space-y-[0.5cqw] shrink-0">
-              <div className="flex items-center justify-between gap-[0.4cqw]">
-                <label className="text-[clamp(5.5px,0.86cqw,12px)] font-medium text-cyan-200 whitespace-nowrap leading-none">
+            <div className="rounded-[0.55cqw] border border-slate-700/80 bg-slate-900/70 p-[0.45cqw] space-y-[0.35cqw] shrink-0">
+              <div className="flex items-center justify-between gap-[0.35cqw]">
+                <label className="text-[clamp(5px,0.82cqw,12px)] font-medium text-cyan-200 whitespace-nowrap leading-none">
                   Room Code
                 </label>
                 <input
@@ -317,7 +319,7 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
                     if (formError) setFormError(null);
                   }}
                   placeholder="KODE"
-                  className="w-[52%] min-w-0 rounded-[0.35cqw] bg-[#111927] px-[0.35cqw] py-[0.25cqw] text-center text-[clamp(6px,1.02cqw,14px)] font-mono uppercase font-bold tracking-widest text-cyan-200 placeholder:text-slate-500 border border-cyan-500/40 focus:border-cyan-400 focus:outline-none leading-tight"
+                  className="w-[52%] min-w-0 rounded-[0.35cqw] bg-[#111927] px-[0.3cqw] py-[0.2cqw] text-center text-[clamp(5.5px,0.95cqw,13px)] font-mono uppercase font-bold tracking-widest text-cyan-200 placeholder:text-slate-500 border border-cyan-500/40 focus:border-cyan-400 focus:outline-none leading-tight"
                   aria-label="Room Code"
                 />
               </div>
@@ -335,7 +337,7 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
                   soundEngine.playClick(660);
                   onJoinRoom(roomCodeInput, name, colorId, false);
                 }}
-                className="w-full rounded-[0.45cqw] border border-cyan-400/80 bg-sky-600/90 hover:bg-sky-500 py-[0.5cqw] px-[0.4cqw] font-display text-[clamp(6px,0.98cqw,14px)] font-bold text-white shadow transition-all active:scale-[0.98] leading-tight"
+                className="w-full rounded-[0.42cqw] border border-cyan-400/80 bg-sky-600/90 hover:bg-sky-500 py-[0.38cqw] px-[0.4cqw] font-display text-[clamp(5.5px,0.92cqw,13px)] font-bold text-white shadow transition-all active:scale-[0.98] leading-tight"
               >
                 GABUNG ROOM (JOIN)
               </button>
@@ -350,9 +352,22 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
                 soundEngine.playClick(740);
                 onStartSolo(name, colorId, false, rolePreference);
               }}
-              className="w-full flex-1 min-h-0 flex items-center justify-center rounded-[0.6cqw] border border-amber-400/80 bg-amber-500 hover:bg-amber-400 px-[0.5cqw] font-display text-[clamp(5.8px,0.98cqw,14px)] font-bold text-slate-950 shadow-md transition-all active:scale-[0.98] leading-tight"
+              className="w-full flex-1 min-h-0 flex items-center justify-center rounded-[0.55cqw] border border-amber-400/80 bg-amber-500 hover:bg-amber-400 px-[0.5cqw] font-display text-[clamp(5.2px,0.92cqw,13px)] font-bold text-slate-950 shadow-md transition-all active:scale-[0.98] leading-tight"
             >
               UJI COBA SOLO (+4 BOT AI)
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                unlockAudio();
+                soundEngine.playClick(660);
+                setShowProperti(true);
+              }}
+              className="w-full flex-[0.82] min-h-0 flex items-center justify-center gap-[0.4cqw] rounded-[0.55cqw] border border-rose-400/80 bg-rose-900/90 hover:bg-rose-800 px-[0.5cqw] font-display text-[clamp(5.2px,0.92cqw,13px)] font-bold tracking-wider text-rose-100 shadow-md transition-all active:scale-[0.98] leading-tight"
+            >
+              <BookOpen className="h-[0.95cqw] w-[0.95cqw] min-h-[8px] min-w-[8px] shrink-0 text-rose-200" />
+              <span>PROPERTI</span>
             </button>
           </div>
         </div>
@@ -360,7 +375,7 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
         {/* Validation / Network Status Toast inside bottom center */}
         {(formError || connectionStatus) && snapshot?.phase !== 'WAITING_ROOM' && (
           <div
-            className={`absolute left-1/2 bottom-[7.5%] -translate-x-1/2 rounded-[0.5cqw] border px-[1.1cqw] py-[0.35cqw] text-[clamp(7px,0.95cqw,14px)] font-medium shadow-lg whitespace-nowrap ${
+            className={`absolute left-1/2 bottom-[5%] -translate-x-1/2 rounded-[0.5cqw] border px-[1.1cqw] py-[0.35cqw] text-[clamp(7px,0.95cqw,14px)] font-medium shadow-lg whitespace-nowrap ${
               formError || connectionError
                 ? 'border-rose-500/70 bg-rose-950/95 text-rose-100'
                 : 'border-cyan-500/60 bg-slate-950/95 text-cyan-200'
@@ -369,13 +384,6 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
             {formError || connectionStatus}
           </div>
         )}
-
-        {/* Developer Identity Footer */}
-        <div className="pointer-events-none absolute inset-x-0 bottom-[1.8%] flex justify-center px-[1cqw]">
-          <div className="rounded-[0.4cqw] border border-cyan-500/30 bg-[#0b1222]/85 px-[1cqw] py-[0.2cqw] text-[clamp(6px,0.92cqw,13px)] font-medium tracking-wide text-slate-300 shadow">
-            Developer Game: <span className="font-semibold text-cyan-300">Irham Halik, S.Pd, M.Pd</span>
-          </div>
-        </div>
       </div>
 
       {/* WAITING ROOM MODAL OVERLAY (responsive across mobile & desktop) */}
@@ -484,6 +492,8 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
           </div>
         </div>
       )}
+      {/* PROPERTI MODAL OVERLAY (CP, TP, Cara Bermain, Pengembang Game) */}
+      {showProperti && <PropertiModal onClose={() => setShowProperti(false)} />}
     </div>
   );
 };
