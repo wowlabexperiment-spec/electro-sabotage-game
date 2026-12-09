@@ -8,6 +8,8 @@ export const MAP_ASSET_URL =
   'https://raw.githubusercontent.com/wowlabexperiment-spec/electro-sabotage-assets/main/map.jpg';
 export const PLAYER_SPRITE_URL =
   'https://raw.githubusercontent.com/wowlabexperiment-spec/electro-sabotage-assets/main/player.png';
+export const DEVELOPER_PHOTO_URL =
+  'https://raw.githubusercontent.com/wowlabexperiment-spec/electro-sabotage-assets/main/pengembang.png';
 
 const LOCAL_LOBBY_FALLBACK = '/assets/lobby.jpg';
 const LOCAL_MAP_FALLBACK = '/assets/map.jpg';
@@ -31,8 +33,17 @@ export interface LoadedGameAssets {
   spriteVariants: Record<string, HTMLCanvasElement>;
   spriteReady: boolean;
   spriteFailed: boolean;
+  developerImage: HTMLImageElement | null;
+  developerReady: boolean;
   frameWidth: number;
   frameHeight: number;
+}
+
+export interface AssetPreloadProgress {
+  percent: number;
+  loadedCount: number;
+  totalCount: number;
+  statusText: string;
 }
 
 function colorDist(r1: number, g1: number, b1: number, r2: number, g2: number, b2: number): number {
@@ -69,14 +80,12 @@ function processChromaKeySprite(img: HTMLImageElement): {
       const imageData = ctx.getImageData(0, 0, w, h);
       const data = imageData.data;
 
-      // Sample top-left pixel (0,0) as Checkerboard Color 1
       const c1R = data[0];
       const c1G = data[1];
       const c1B = data[2];
       const c1A = data[3];
 
       if (c1A > 15) {
-        // Scan top-left corner area to find Checkerboard Color 2
         let c2R = c1R;
         let c2G = c1G;
         let c2B = c1B;
@@ -108,7 +117,6 @@ function processChromaKeySprite(img: HTMLImageElement): {
           );
         };
 
-        // Flood-fill from perimeter borders to erase exterior checkerboard without touching interior grey tools
         const visited = new Uint8Array(w * h);
         const queue = new Int32Array(w * h);
         let head = 0;
@@ -131,7 +139,6 @@ function processChromaKeySprite(img: HTMLImageElement): {
           enqueue(w - 1, y);
         }
 
-        // Also seed enclosed gaps between legs/arms (any neutral grey matching checkerboard exactly)
         for (let py = 0; py < h; py += 8) {
           for (let px = 0; px < w; px += 8) {
             const p = py * w + px;
@@ -164,7 +171,6 @@ function processChromaKeySprite(img: HTMLImageElement): {
           if (y < h - 1) enqueue(x, y + 1);
         }
 
-        // Soft 1px edge cleanup on semi-grey pixels adjacent to erased background
         for (let y = 1; y < h - 1; y++) {
           for (let x = 1; x < w - 1; x++) {
             const p = y * w + x;
@@ -193,7 +199,6 @@ function processChromaKeySprite(img: HTMLImageElement): {
     }
   }
 
-  // Pre-build 5 uniform color variants by recoloring dark navy jumpsuit pixels cleanly
   const variants: Record<string, HTMLCanvasElement> = {};
   for (const col of UNIFORM_COLORS) {
     const vCanvas = document.createElement('canvas');
@@ -212,7 +217,6 @@ function processChromaKeySprite(img: HTMLImageElement): {
         const g = d[i + 1];
         const b = d[i + 2];
 
-        // Jumpsuit fabric in player.png is dark slate/navy blue (b noticeably higher than r, medium luminance)
         if (b - r >= 14 && b - g >= 6 && b > 55 && r < 145) {
           const lum = Math.max(45, 0.26 * r + 0.52 * g + 0.22 * b);
           const strength = Math.min(1, (b - r) / 36);
@@ -251,12 +255,21 @@ export class AssetLoader {
     spriteVariants: {},
     spriteReady: false,
     spriteFailed: false,
+    developerImage: null,
+    developerReady: false,
     frameWidth: 688,
     frameHeight: 1536,
   };
 
-  private started = false;
+  private loadPromise: Promise<void> | null = null;
   private listeners: Array<() => void> = [];
+  private progressListeners: Array<(progress: AssetPreloadProgress) => void> = [];
+  private currentProgress: AssetPreloadProgress = {
+    percent: 0,
+    loadedCount: 0,
+    totalCount: 4,
+    statusText: 'Menginisialisasi sistem reaktor...',
+  };
 
   public subscribe(cb: () => void): () => void {
     this.listeners.push(cb);
@@ -265,73 +278,138 @@ export class AssetLoader {
     };
   }
 
+  public subscribeProgress(cb: (progress: AssetPreloadProgress) => void): () => void {
+    this.progressListeners.push(cb);
+    cb(this.currentProgress);
+    return () => {
+      this.progressListeners = this.progressListeners.filter((l) => l !== cb);
+    };
+  }
+
   private notify(): void {
     this.listeners.forEach((l) => l());
   }
 
-  public loadAll(): void {
-    if (this.started) return;
-    this.started = true;
-
-    this.loadImage(LOBBY_ASSET_URL, LOCAL_LOBBY_FALLBACK, (img) => {
-      this.state.lobbyImage = img;
-      this.state.lobbyReady = true;
-      this.notify();
-    });
-
-    this.loadImage(
-      MAP_ASSET_URL,
-      LOCAL_MAP_FALLBACK,
-      (img) => {
-        this.state.mapImage = img;
-        this.state.mapReady = true;
-        this.state.mapFailed = false;
-        this.notify();
-      },
-      () => {
-        this.state.mapFailed = true;
-        this.notify();
-      }
-    );
-
-    this.loadImage(
-      PLAYER_SPRITE_URL,
-      LOCAL_SPRITE_FALLBACK,
-      (img) => {
-        const processed = processChromaKeySprite(img);
-        this.state.spriteBaseCanvas = processed.base;
-        this.state.spriteVariants = processed.variants;
-        this.state.frameWidth = processed.frameWidth;
-        this.state.frameHeight = processed.frameHeight;
-        this.state.spriteReady = true;
-        this.state.spriteFailed = false;
-        this.notify();
-      },
-      () => {
-        this.state.spriteFailed = true;
-        this.notify();
-      }
-    );
+  private emitProgress(loadedCount: number, totalCount: number, statusText: string): void {
+    const percent = Math.min(100, Math.round((loadedCount / totalCount) * 100));
+    this.currentProgress = {
+      percent,
+      loadedCount,
+      totalCount,
+      statusText,
+    };
+    this.progressListeners.forEach((cb) => cb(this.currentProgress));
   }
 
-  private loadImage(
-    primaryUrl: string,
-    fallbackUrl: string,
-    onLoaded: (img: HTMLImageElement) => void,
-    onBothFailed?: () => void,
-    isFallback = false
-  ): void {
-    const img = new Image();
-    img.crossOrigin = 'Anonymous';
-    img.onload = () => onLoaded(img);
-    img.onerror = () => {
-      if (!isFallback) {
-        this.loadImage(fallbackUrl, fallbackUrl, onLoaded, onBothFailed, true);
-      } else {
-        onBothFailed?.();
-      }
+  public loadAll(): Promise<void> {
+    if (this.loadPromise) return this.loadPromise;
+
+    const total = 4;
+    let doneCount = 0;
+
+    const markStep = (label: string) => {
+      doneCount = Math.min(total, doneCount + 1);
+      this.emitProgress(doneCount, total, label);
     };
-    img.src = primaryUrl;
+
+    const pLobby = this.loadImageAsync(LOBBY_ASSET_URL, LOCAL_LOBBY_FALLBACK, true)
+      .then((img) => {
+        if (img) {
+          this.state.lobbyImage = img;
+          this.state.lobbyReady = true;
+          this.notify();
+        }
+      })
+      .finally(() => markStep('Memuat antarmuka lobi utama...'));
+
+    const pMap = this.loadImageAsync(MAP_ASSET_URL, LOCAL_MAP_FALLBACK, true)
+      .then((img) => {
+        if (img) {
+          this.state.mapImage = img;
+          this.state.mapReady = true;
+          this.state.mapFailed = false;
+        } else {
+          this.state.mapFailed = true;
+        }
+        this.notify();
+      })
+      .finally(() => markStep('Memuat peta laboratorium 8 ruangan...'));
+
+    const pSprite = this.loadImageAsync(PLAYER_SPRITE_URL, LOCAL_SPRITE_FALLBACK, true)
+      .then((img) => {
+        if (img) {
+          const processed = processChromaKeySprite(img);
+          this.state.spriteBaseCanvas = processed.base;
+          this.state.spriteVariants = processed.variants;
+          this.state.frameWidth = processed.frameWidth;
+          this.state.frameHeight = processed.frameHeight;
+          this.state.spriteReady = true;
+          this.state.spriteFailed = false;
+        } else {
+          this.state.spriteFailed = true;
+        }
+        this.notify();
+      })
+      .finally(() => markStep('Memproses sprite mini teknisi...'));
+
+    const pDev = this.loadImageAsync(DEVELOPER_PHOTO_URL, null, false)
+      .then((img) => {
+        if (img) {
+          this.state.developerImage = img;
+          this.state.developerReady = true;
+          this.notify();
+        }
+      })
+      .finally(() => markStep('Menyiapkan modul & profil pengembang...'));
+
+    this.loadPromise = Promise.all([pLobby, pMap, pSprite, pDev]).then(() => {
+      this.emitProgress(total, total, 'Sistem laboratorium siap!');
+    });
+
+    return this.loadPromise;
+  }
+
+  private loadImageAsync(
+    primaryUrl: string,
+    fallbackUrl: string | null,
+    useCors: boolean
+  ): Promise<HTMLImageElement | null> {
+    const attempt = (url: string): Promise<HTMLImageElement | null> =>
+      new Promise((resolve) => {
+        let settled = false;
+        const finish = (result: HTMLImageElement | null) => {
+          if (settled) return;
+          settled = true;
+          window.clearTimeout(timer);
+          resolve(result);
+        };
+
+        const timer = window.setTimeout(() => finish(null), 12000);
+        const img = new Image();
+        if (useCors) {
+          img.crossOrigin = 'Anonymous';
+        }
+        img.onload = async () => {
+          try {
+            if (typeof img.decode === 'function') {
+              await img.decode();
+            }
+          } catch {
+            // decode() may reject on some browsers even after successful onload
+          }
+          finish(img);
+        };
+        img.onerror = () => finish(null);
+        img.src = url;
+      });
+
+    return attempt(primaryUrl).then((img) => {
+      if (img) return img;
+      if (fallbackUrl && fallbackUrl !== primaryUrl) {
+        return attempt(fallbackUrl);
+      }
+      return null;
+    });
   }
 }
 

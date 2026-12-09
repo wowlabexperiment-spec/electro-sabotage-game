@@ -9,7 +9,6 @@ import {
   Target,
   User,
   Wrench,
-  X,
 } from 'lucide-react';
 import { soundEngine, unlockAudio } from '../audio/soundEngine';
 
@@ -77,16 +76,6 @@ export const PropertiModal: React.FC<PropertiModalProps> = ({ onClose }) => {
               </p>
             </div>
           </div>
-
-          <button
-            type="button"
-            onClick={handleClose}
-            className="flex items-center gap-1.5 rounded-lg border border-rose-500/60 bg-rose-950/75 hover:bg-rose-900 px-2.5 py-1.5 text-xs font-semibold text-rose-100 transition-colors shrink-0"
-            aria-label="Tutup dan kembali ke Lobby"
-          >
-            <X className="h-4 w-4" />
-            <span className="hidden sm:inline">Kembali ke Lobby</span>
-          </button>
         </div>
 
         {/* Body: Left Nav Tabs (Top on mobile) + Right Content */}
@@ -343,9 +332,9 @@ export const PropertiModal: React.FC<PropertiModalProps> = ({ onClose }) => {
           <button
             type="button"
             onClick={handleClose}
-            className="rounded-lg border border-cyan-400/70 bg-cyan-500/20 hover:bg-cyan-500/30 px-4 py-1.5 text-xs sm:text-sm font-semibold text-cyan-200 transition-colors"
+            className="rounded-lg border border-cyan-400/70 bg-cyan-500/20 hover:bg-cyan-500/30 px-4 py-1.5 text-xs sm:text-sm font-bold tracking-wide text-cyan-200 transition-colors"
           >
-            Kembali ke Lobby
+            KEMBALI KE LOBBY
           </button>
         </div>
       </div>

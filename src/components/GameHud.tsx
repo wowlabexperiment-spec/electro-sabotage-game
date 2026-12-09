@@ -21,6 +21,7 @@ interface GameHudProps {
   localPlayer: PlayerState;
   muted: boolean;
   isFullscreen: boolean;
+  compactMobile: boolean;
   onToggleMute: () => void;
   onToggleFullscreen: () => void;
   onOpenPause: () => void;
@@ -32,6 +33,7 @@ export const GameHud: React.FC<GameHudProps> = ({
   localPlayer,
   muted,
   isFullscreen,
+  compactMobile,
   onToggleMute,
   onToggleFullscreen,
   onOpenPause,
@@ -63,9 +65,10 @@ export const GameHud: React.FC<GameHudProps> = ({
   };
 
   return (
-    <div className="pointer-events-none fixed inset-x-0 top-0 z-20 flex flex-col gap-1 md:gap-2 p-1 md:p-4">
-      {/* MOBILE COMPACT SINGLE-ROW HUD (max-width: 767px, height: 36px, text-xs) */}
-      <div className="pointer-events-auto flex md:hidden h-9 w-full items-center justify-between gap-1.5 rounded-lg border border-slate-700/90 bg-[#0b1222]/90 px-2 text-xs shadow-lg">
+    <div className={`pointer-events-none fixed inset-x-0 top-0 z-20 flex flex-col ${compactModePadding(compactMobile)}`}>
+      {/* MOBILE COMPACT SINGLE-ROW HUD (height: 36px, text-xs) */}
+      {compactMobile ? (
+      <div className="pointer-events-auto flex h-9 w-full items-center justify-between gap-1.5 rounded-lg border border-slate-700/90 bg-[#0b1222]/90 px-2 text-xs shadow-lg">
         {/* Stability Bar (Compact) */}
         <div className="flex items-center gap-1.5 min-w-0 flex-1 max-w-[128px]">
           <div className="flex flex-col w-full gap-0.5">
@@ -153,9 +156,9 @@ export const GameHud: React.FC<GameHudProps> = ({
           </button>
         </div>
       </div>
-
-      {/* DESKTOP FULL HUD (>= 768px) */}
-      <div className="hidden md:flex flex-wrap items-start justify-between gap-3">
+      ) : (
+      /* DESKTOP FULL HUD */
+      <div className="flex flex-wrap items-start justify-between gap-3">
         {/* Top-Left: Reactor Stability & 8 Station Statuses */}
         <div className="pointer-events-auto flex flex-col gap-1.5 rounded-lg border border-slate-700/90 bg-[#0b1222]/90 px-3.5 py-2.5 shadow-lg min-w-[240px]">
           <div className="flex items-center justify-between gap-4 text-xs">
@@ -283,12 +286,17 @@ export const GameHud: React.FC<GameHudProps> = ({
           </button>
         </div>
       </div>
+      )}
 
       {/* Transient Event Alert Banner */}
       {snapshot.lastEventBanner && (
-        <div className="flex justify-end md:justify-center px-1">
+        <div className={`flex px-1 ${compactMobile ? 'justify-end' : 'justify-center'}`}>
           <div
-            className={`max-w-[calc(100vw-110px)] md:max-w-none truncate md:whitespace-normal rounded-md md:rounded-lg border px-2.5 md:px-3.5 py-1 md:py-1.5 text-[11px] md:text-xs font-medium shadow-md ${
+            className={`rounded-lg border font-medium shadow-md ${
+              compactMobile
+                ? 'max-w-[calc(100vw-115px)] truncate px-2.5 py-1 text-[11px]'
+                : 'px-3.5 py-1.5 text-xs'
+            } ${
               snapshot.lastEventBanner.tone === 'danger'
                 ? 'border-rose-500/50 bg-rose-950/90 text-rose-100'
                 : snapshot.lastEventBanner.tone === 'success'
@@ -303,3 +311,7 @@ export const GameHud: React.FC<GameHudProps> = ({
     </div>
   );
 };
+
+function compactModePadding(compact: boolean): string {
+  return compact ? 'gap-1 p-1' : 'gap-2 p-4';
+}

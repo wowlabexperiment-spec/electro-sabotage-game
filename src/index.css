@@ -46,3 +46,20 @@
 .lab-scroll::-webkit-scrollbar-thumb:hover {
   background: rgba(100, 116, 139, 0.9);
 }
+
+@keyframes rotate-to-landscape {
+  0%, 18% {
+    transform: rotate(0deg);
+  }
+  45%, 78% {
+    transform: rotate(-90deg);
+  }
+  100% {
+    transform: rotate(0deg);
+  }
+}
+
+.animate-phone-rotate {
+  animation: rotate-to-landscape 2.6s ease-in-out infinite;
+}
+

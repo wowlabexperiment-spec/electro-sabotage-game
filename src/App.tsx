@@ -8,11 +8,12 @@ import { Lock } from 'lucide-react';
 import { BgmMode, soundEngine, unlockAudio } from './audio/soundEngine';
 import { EmergencyMeetingModal } from './components/EmergencyMeetingModal';
 import { GameHud } from './components/GameHud';
+import { LandscapeLockOverlay } from './components/LandscapeLockOverlay';
+import { LoadingScreen } from './components/LoadingScreen';
 import { LobbyOverlay, RolePreference } from './components/LobbyOverlay';
 import { MissionReportModal } from './components/MissionReportModal';
 import { ModulePuzzleModal } from './components/ModulePuzzleModal';
 import { TouchControls } from './components/TouchControls';
-import { gameAssets } from './game/assets';
 import { GameEngine } from './game/engine';
 import { generateQuestionForStation } from './game/questions';
 import { LabCanvasRenderer } from './game/renderer';
@@ -28,8 +29,6 @@ import {
   STATION_AREA_RADIUS,
   VIEWPORT_HEIGHT,
   VIEWPORT_WIDTH,
-  WORLD_HEIGHT,
-  WORLD_WIDTH,
   createInitialStations,
   findNearestInteractable,
   findNearestKidnapTarget,
@@ -52,7 +51,19 @@ export default function App() {
   const [muted, setMuted] = useState(false);
   const [paused, setPaused] = useState(false);
   const [confirmExit, setConfirmExit] = useState(false);
+  const [assetsReady, setAssetsReady] = useState(false);
+  const [showLoadingScreen, setShowLoadingScreen] = useState(true);
+  const [isPortrait, setIsPortrait] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerHeight > window.innerWidth : false
+  );
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [compactMobile, setCompactMobile] = useState<boolean>(() =>
+    typeof window !== 'undefined'
+      ? (window.matchMedia('(pointer: coarse)').matches && window.innerWidth <= 1024) ||
+        window.innerWidth <= 768 ||
+        window.innerHeight <= 540
+      : false
+  );
   const [showTouchControls, setShowTouchControls] = useState<boolean>(() =>
     typeof window !== 'undefined'
       ? window.matchMedia('(pointer: coarse)').matches || window.innerWidth <= 768
@@ -92,28 +103,24 @@ export default function App() {
     showTouchControlsRef.current = showTouchControls;
   }, [showTouchControls]);
 
-  // Adaptive Full-Screen Canvas Viewport (1:1 square pixels, fills 100% of any device screen)
+  // Real-time 16:9 viewport sizing & Landscape orientation lock detection
   useEffect(() => {
     const updateViewport = () => {
       const cw = window.innerWidth;
       const ch = window.innerHeight;
-      const isMobile = cw <= 768;
-      const isTouch = window.matchMedia('(pointer: coarse)').matches || isMobile;
+      setIsPortrait(ch > cw);
+
+      const isCoarse = window.matchMedia('(pointer: coarse)').matches;
+      const isMobile = (isCoarse && cw <= 1024) || cw <= 768 || ch <= 540;
+      const isTouch = isCoarse || cw <= 768;
+      setCompactMobile(isMobile);
       setShowTouchControls(isTouch);
 
-      const aspect = cw / Math.max(1, ch);
-      let w: number;
-      let h: number;
-      if (aspect >= 1) {
-        h = Math.max(580, Math.min(820, Math.round(960 / Math.sqrt(aspect))));
-        w = Math.round(h * aspect);
-      } else {
-        w = Math.max(540, Math.min(760, Math.round(960 * Math.sqrt(aspect))));
-        h = Math.round(w / aspect);
-      }
-      w = Math.min(WORLD_WIDTH, w);
-      h = Math.min(WORLD_HEIGHT, h);
-      rendererRef.current.setViewportSize(w, h, cw);
+      // Compute rendered CSS width of the locked 16:9 container
+      const cssBoxW = Math.min(cw, (ch * 16) / 9);
+      const w = VIEWPORT_WIDTH;
+      const h = VIEWPORT_HEIGHT;
+      rendererRef.current.setViewportSize(w, h, cssBoxW);
       rendererRef.current.setCameraZoom(isMobile ? 0.75 : 1);
       rendererRef.current.setMobileViewport(isMobile);
       setCanvasSize((prev) => (prev.width === w && prev.height === h ? prev : { width: w, height: h }));
@@ -121,7 +128,11 @@ export default function App() {
 
     updateViewport();
     window.addEventListener('resize', updateViewport);
-    return () => window.removeEventListener('resize', updateViewport);
+    window.addEventListener('orientationchange', updateViewport);
+    return () => {
+      window.removeEventListener('resize', updateViewport);
+      window.removeEventListener('orientationchange', updateViewport);
+    };
   }, []);
 
   // Track browser fullscreen state
@@ -131,11 +142,6 @@ export default function App() {
     };
     document.addEventListener('fullscreenchange', onFsChange);
     return () => document.removeEventListener('fullscreenchange', onFsChange);
-  }, []);
-
-  // Load external GitHub assets with chroma-key processing on mount
-  useEffect(() => {
-    gameAssets.loadAll();
   }, []);
 
   // Sync procedural lab BGM with game phase & unlock Web Audio on first user interaction
@@ -589,19 +595,36 @@ export default function App() {
 
   const localPlayer = snapshot ? snapshot.players[engineRef.current?.localPlayerId || ''] : null;
 
+  const handleAssetsReady = useCallback(() => {
+    setAssetsReady(true);
+  }, []);
+
+  const handleLoaderDone = useCallback(() => {
+    setShowLoadingScreen(false);
+  }, []);
+
   return (
     <div className="relative flex h-dvh w-screen items-center justify-center bg-[#060a14] overflow-hidden select-none">
-      {/* Adaptive Full-Screen HTML5 Canvas Playfield */}
-      <canvas
-        ref={canvasRef}
-        width={canvasSize.width}
-        height={canvasSize.height}
-        onClick={handleCanvasClick}
-        className="block h-full w-full bg-[#0f172a] cursor-crosshair"
-      />
+      {/* Locked 16:9 Proportional Main Game Viewport */}
+      <div
+        style={{
+          width: 'min(100vw, calc(100dvh * 16 / 9))',
+          height: 'min(100dvh, calc(100vw * 9 / 16))',
+          aspectRatio: '16 / 9',
+        }}
+        className="relative aspect-video shrink-0 overflow-hidden bg-[#0f172a] shadow-2xl"
+      >
+        <canvas
+          ref={canvasRef}
+          width={canvasSize.width}
+          height={canvasSize.height}
+          onClick={handleCanvasClick}
+          className="block h-full w-full bg-[#0f172a] cursor-crosshair"
+        />
+      </div>
 
-      {/* Lobby / Waiting Room */}
-      {(!snapshot || snapshot.phase === 'LOBBY' || snapshot.phase === 'WAITING_ROOM') && (
+      {/* Lobby / Waiting Room (shown once all preloaded assets are ready) */}
+      {assetsReady && (!snapshot || snapshot.phase === 'LOBBY' || snapshot.phase === 'WAITING_ROOM') && (
         <LobbyOverlay
           snapshot={snapshot}
           localPlayerId={engineRef.current?.localPlayerId || ''}
@@ -635,6 +658,7 @@ export default function App() {
             localPlayer={localPlayer}
             muted={muted}
             isFullscreen={isFullscreen}
+            compactMobile={compactMobile}
             onToggleMute={handleToggleMute}
             onToggleFullscreen={handleToggleFullscreen}
             onOpenPause={() => setPaused(true)}
@@ -785,6 +809,14 @@ export default function App() {
           onPlayAgain={() => engineRef.current?.startRound(rolePreference)}
           onBackToLobby={handleBackToLobby}
         />
+      )}
+
+      {/* Force Landscape Overlay (z-index: 9998) whenever screen height > width */}
+      {isPortrait && <LandscapeLockOverlay />}
+
+      {/* Asset Preloader Loading Screen (z-index: 9999) */}
+      {showLoadingScreen && (
+        <LoadingScreen onAssetsReady={handleAssetsReady} onReady={handleLoaderDone} />
       )}
     </div>
   );

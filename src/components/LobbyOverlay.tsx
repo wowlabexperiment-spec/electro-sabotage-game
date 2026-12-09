@@ -159,7 +159,7 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
               />
             </div>
 
-            <div className="flex flex-1 min-h-0 gap-[0.55cqw] overflow-hidden">
+            <div className="flex flex-1 min-h-0 gap-[0.45cqw] overflow-visible">
               {/* Character Preview Canvas (Frame 0 from player.png) */}
               <div className="flex-1 min-w-0 min-h-0 h-full rounded-[0.55cqw] border border-cyan-500/35 bg-[#101826] p-[0.3cqw] flex items-center justify-center overflow-hidden">
                 <canvas
@@ -170,22 +170,23 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
                 />
               </div>
 
-              {/* 5 Uniform Color Swatches */}
-              <div className="w-[34%] min-h-0 h-full flex flex-col">
-                <div className="grid grid-cols-1 gap-[0.35cqw] flex-1 min-h-0">
+              {/* 5 Uniform Color Swatches (with padding & inset ring so outline never clips) */}
+              <div className="w-[36%] min-h-0 h-full flex flex-col p-[0.35cqw] overflow-visible">
+                <div className="grid grid-cols-1 gap-[0.38cqw] flex-1 min-h-0 overflow-visible">
                   {UNIFORM_COLORS.map((col) => (
                     <button
                       key={col.id}
                       type="button"
                       title={`Seragam ${col.label}`}
                       onClick={() => {
+                        unlockAudio();
                         soundEngine.playClick(620);
                         setColorId(col.id);
                       }}
-                      className={`flex items-center justify-center rounded-[0.35cqw] border transition-all min-h-0 ${
+                      className={`flex items-center justify-center rounded-[0.38cqw] transition-all min-h-0 ${
                         colorId === col.id
-                          ? 'ring-1 sm:ring-2 ring-white border-white scale-[1.03]'
-                          : 'border-slate-600/80 opacity-85 hover:opacity-100'
+                          ? 'border-2 border-white ring-2 ring-inset ring-white shadow-[0_0_8px_rgba(255,255,255,0.65)]'
+                          : 'border border-slate-600/80 opacity-85 hover:opacity-100'
                       }`}
                       style={{ backgroundColor: col.suit }}
                       aria-label={`Pilih warna ${col.label}`}
@@ -297,6 +298,21 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
                 unlockAudio();
                 const name = validateName();
                 if (!name) return;
+                soundEngine.playClick(740);
+                onStartSolo(name, colorId, false, rolePreference);
+              }}
+              className="w-full flex-1 min-h-0 flex flex-col items-center justify-center rounded-[0.55cqw] border border-amber-400/80 bg-amber-500 hover:bg-amber-400 px-[0.5cqw] font-display text-slate-950 shadow-md transition-all active:scale-[0.98] leading-tight"
+            >
+              <span className="text-[clamp(5.5px,1cqw,14px)] font-bold">SINGLE PLAYER</span>
+              <span className="text-[clamp(4.2px,0.68cqw,10px)] font-semibold opacity-85">+4 Bot AI</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                unlockAudio();
+                const name = validateName();
+                if (!name) return;
                 soundEngine.playClick(700);
                 onCreateHost(name, colorId, false);
               }}
@@ -342,20 +358,6 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
                 GABUNG ROOM (JOIN)
               </button>
             </div>
-
-            <button
-              type="button"
-              onClick={() => {
-                unlockAudio();
-                const name = validateName();
-                if (!name) return;
-                soundEngine.playClick(740);
-                onStartSolo(name, colorId, false, rolePreference);
-              }}
-              className="w-full flex-1 min-h-0 flex items-center justify-center rounded-[0.55cqw] border border-amber-400/80 bg-amber-500 hover:bg-amber-400 px-[0.5cqw] font-display text-[clamp(5.2px,0.92cqw,13px)] font-bold text-slate-950 shadow-md transition-all active:scale-[0.98] leading-tight"
-            >
-              UJI COBA SOLO (+4 BOT AI)
-            </button>
 
             <button
               type="button"
